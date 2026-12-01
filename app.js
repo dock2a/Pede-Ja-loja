@@ -62,7 +62,7 @@ const S = {
   loading: true, user: null, rest: null, needSetup: false, fatal: "",
   authMode: "entrar", erro: "",
   tab: "pedidos", sub: "agora",
-  produtos: [], pedidos: [], unsubs: [], firstOrders: true, pendingProfile: null, editando: null,
+  produtos: [], pedidos: [], unsubs: [], firstOrders: true, pendingProfile: null, editando: null, foto: "",
 };
 
 const taxaPct = () => (S.rest && S.rest.exclusivo ? 8 : 9);
@@ -164,7 +164,7 @@ function render() {
   if (S.fatal) { app.innerHTML = `<div class="center"><div class="err">${esc(S.fatal)}</div><button class="btn block" data-act="sair" style="margin-top:14px">Sair</button></div>`; return; }
   if (!S.user) return viewAuth();
   if (S.needSetup) return viewSetup();
-  app.innerHTML = `<div id="hdr"></div><div id="content" class="page"></div><div id="nav"></div>`;
+  app.innerHTML = `<div id="hdr" style="position:sticky;top:0;z-index:5"></div><div id="content" class="page"></div><div id="nav"></div>`;
   refresh(true);
 }
 
@@ -267,17 +267,61 @@ function viewCardapio() {
 function cardProduto(p) {
   const on = p.disponivel !== false;
   return `<div class="card item ${on ? "" : "off"}" style="padding:10px 12px">
-    <div class="thumb">🍽️</div>
+    <div class="thumb" style="overflow:hidden">${fotoHtml(p.foto, 48)}</div>
     <button class="col" style="flex:1;text-align:left;min-width:0" data-act="editar-item" data-id="${esc(p.id)}"><b>${esc(p.nome)}</b><span>${money(p.preco)} · ${on ? "Disponível" : "<b style='color:var(--navy)'>Esgotado hoje</b>"}</span></button>
     <button class="toggle ${on ? "on" : ""}" data-act="disp" data-id="${esc(p.id)}" aria-label="Disponível ou esgotado"></button></div>`;
 }
+// --- fotos dos itens (ficam guardadas dentro do próprio item, já reduzidas) ---
+const fotoOk = (s) => typeof s === "string" && s.startsWith("data:image/");
+const fotoHtml = (s, tam) => fotoOk(s)
+  ? `<img src="${esc(s)}" alt="" style="width:${tam}px;height:${tam}px;object-fit:cover;display:block">`
+  : "🍽️";
+function previewFoto() {
+  const el = document.getElementById("foto-prev");
+  if (el) el.innerHTML = fotoHtml(S.foto, 72);
+  const rm = document.getElementById("foto-rm");
+  if (rm) rm.style.display = fotoOk(S.foto) ? "" : "none";
+}
+function reduzirFoto(file) {
+  return new Promise((ok, no) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, 700 / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+      c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      let q = 0.8, out = c.toDataURL("image/jpeg", q);
+      while (out.length > 140000 && q > 0.4) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+      ok(out);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); no(new Error("imagem")); };
+    img.src = url;
+  });
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "foto-in" || !e.target.files || !e.target.files[0]) return;
+  try { S.foto = await reduzirFoto(e.target.files[0]); previewFoto(); }
+  catch (er) { toast("Não consegui usar essa foto. Tente outra."); }
+  e.target.value = "";
+});
+
 function abrirItem(p) {
   S.editando = p ? p.id : null;
+  S.foto = p && fotoOk(p.foto) ? p.foto : "";
   const cats = [...new Set(S.produtos.map((x) => x.categoria).filter(Boolean))];
   const sug = ["Hambúrgueres", "Lanches", "Porções", "Bebidas", "Sobremesas", ...cats];
   document.getElementById("sheet-root").innerHTML = `<div class="sheet-bg" data-act="fechar-bg"><div class="sheet" role="dialog">
     <h2 class="brand" style="font-size:18px">${p ? "Editar item" : "Novo item"}</h2>
     <form id="f-item">
+      <label>Foto do item (opcional)</label>
+      <div style="display:flex;align-items:center;gap:14px">
+        <div id="foto-prev" class="thumb" style="width:72px;height:72px;overflow:hidden">${fotoHtml(S.foto, 72)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">
+          <label class="btn line sm" style="margin:0;color:var(--navy);display:inline-flex;font-size:12px">Escolher foto<input type="file" id="foto-in" accept="image/*" hidden></label>
+          <button type="button" id="foto-rm" class="link" data-act="tirar-foto" style="${fotoOk(S.foto) ? "" : "display:none"}">Remover foto</button>
+        </div>
+      </div>
       <label>Nome</label><input class="inp" name="nome" required maxlength="80" value="${esc(p?.nome)}">
       <label>Descrição (opcional)</label><textarea class="inp" name="descricao" maxlength="240">${esc(p?.descricao)}</textarea>
       <label>Preço (R$)</label><input class="inp" name="preco" required inputmode="decimal" placeholder="Ex.: 29,90" value="${p ? (Number(p.preco) || 0).toFixed(2).replace(".", ",") : ""}">
@@ -343,6 +387,7 @@ const ações = {
     const novo = p.disponivel === false;
     try { await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", p.id), { disponivel: novo }); } catch (e) { toast("Não consegui salvar."); }
   },
+  "tirar-foto": () => { S.foto = ""; previewFoto(); },
   "novo-item": () => abrirItem(null),
   "editar-item": (t) => abrirItem(S.produtos.find((x) => x.id === t.dataset.id)),
   fechar: () => closeSheet(),
@@ -403,7 +448,7 @@ document.addEventListener("submit", async (e) => {
     trava(false);
   } else if (f.id === "f-item") {
     trava(true);
-    const dados = { nome: d.nome.trim(), descricao: (d.descricao || "").trim(), preco: num(d.preco), categoria: d.categoria.trim() };
+    const dados = { nome: d.nome.trim(), descricao: (d.descricao || "").trim(), preco: num(d.preco), categoria: d.categoria.trim(), foto: fotoOk(S.foto) ? S.foto : "" };
     try {
       if (S.editando) await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", S.editando), dados);
       else await addDoc(collection(db, "restaurants", S.user.uid, "produtos"), { ...dados, disponivel: true, createdAt: serverTimestamp() });
