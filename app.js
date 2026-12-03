@@ -262,13 +262,14 @@ function viewCardapio() {
   return `<div class="title">cardápio</div><p class="sub">Acabou um item? Toque no botão ao lado dele e ele some do app do cliente.</p>
   ${cats.map((c) => `<div class="cat">${esc(c)}</div>${grupos[c].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map(cardProduto).join("")}`).join("")}
   ${S.produtos.length ? "" : `<div class="empty">Seu cardápio está vazio.<br>Adicione o primeiro item.</div>`}
-  <button class="btn dashed" data-act="novo-item">+ Adicionar item</button>`;
+  <button class="btn dashed" data-act="novo-item">+ Adicionar item</button>
+  <button class="btn dashed" data-act="novo-combo">🔥 Criar combo em promoção</button>`;
 }
 function cardProduto(p) {
   const on = p.disponivel !== false;
   return `<div class="card item ${on ? "" : "off"}" style="padding:10px 12px">
     <div class="thumb" style="overflow:hidden">${fotoHtml(p.foto, 48)}</div>
-    <button class="col" style="flex:1;text-align:left;min-width:0" data-act="editar-item" data-id="${esc(p.id)}"><b>${esc(p.nome)}</b><span>${money(p.preco)} · ${on ? "Disponível" : "<b style='color:var(--navy)'>Esgotado hoje</b>"}</span></button>
+    <button class="col" style="flex:1;text-align:left;min-width:0" data-act="editar-item" data-id="${esc(p.id)}"><b>${p.combo ? "🔥 Combo · " : ""}${esc(p.nome)}</b><span>${money(p.preco)} · ${on ? "Disponível" : "<b style='color:var(--navy)'>Esgotado hoje</b>"}</span></button>
     <button class="toggle ${on ? "on" : ""}" data-act="disp" data-id="${esc(p.id)}" aria-label="Disponível ou esgotado"></button></div>`;
 }
 // --- fotos dos itens (ficam guardadas dentro do próprio item, já reduzidas) ---
@@ -324,6 +325,34 @@ document.addEventListener("change", async (e) => {
   e.target.value = "";
 });
 
+// --- combos (aparecem só dentro da loja, para o cliente que entra para comprar) ---
+function abrirCombo(p) {
+  S.editando = p ? p.id : null;
+  S.foto = p && fotoOk(p.foto) ? p.foto : "";
+  const itens = S.produtos.filter((x) => !x.combo).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR"));
+  const qtdDe = (id) => { const i = p && Array.isArray(p.itens) ? p.itens.find((x) => x.produtoId === id) : null; return i ? Number(i.qtd) || 0 : 0; };
+  document.getElementById("sheet-root").innerHTML = `<div class="sheet-bg" data-act="fechar-bg"><div class="sheet" role="dialog">
+    <h2 class="brand" style="font-size:18px">${p ? "Editar combo" : "Novo combo"}</h2>
+    <form id="f-combo">
+      <label>Nome do combo</label><input class="inp" name="nome" required maxlength="60" placeholder="Ex.: Combo Casal" value="${esc(p?.nome)}">
+      <label>Escolha os produtos do combo e a quantidade de cada um</label>
+      ${itens.length ? itens.map((x) => `<div class="card" style="padding:10px 12px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+        <div class="col" style="min-width:0"><b>${esc(x.nome)}</b><span>${money(x.preco)}</span></div>
+        <input class="inp" name="q_${esc(x.id)}" type="number" min="0" max="20" inputmode="numeric" value="${qtdDe(x.id)}" style="width:72px;text-align:center;flex:none"></div></div>`).join("") : `<div class="empty">Adicione itens ao cardápio primeiro.</div>`}
+      <label>Preço do combo (R$)</label><input class="inp" name="preco" required inputmode="decimal" placeholder="Ex.: 59,90" value="${p ? (Number(p.preco) || 0).toFixed(2).replace(".", ",") : ""}">
+      <label>Foto do combo (opcional)</label>
+      <div style="display:flex;align-items:center;gap:14px">
+        <div id="foto-prev" class="thumb" style="width:72px;height:72px;overflow:hidden">${fotoHtml(S.foto, 72)}</div>
+        <div style="display:flex;flex-direction:column;gap:8px;align-items:flex-start">
+          <label class="btn line sm" style="margin:0;color:var(--navy);display:inline-flex;font-size:12px">Escolher foto<input type="file" id="foto-in" accept="image/*" hidden></label>
+          <button type="button" id="foto-rm" class="link" data-act="tirar-foto" style="${fotoOk(S.foto) ? "" : "display:none"}">Remover foto</button>
+        </div>
+      </div>
+      <div class="acts" style="margin-top:18px"><button type="button" class="btn line" data-act="fechar">Cancelar</button><button type="submit" class="btn coral">Salvar combo</button></div>
+      ${p ? `<button type="button" class="btn line block" style="margin-top:10px;color:var(--coral-d)" data-act="apagar-item">Excluir combo</button>` : ""}
+    </form></div></div>`;
+}
+
 function abrirItem(p) {
   S.editando = p ? p.id : null;
   S.foto = p && fotoOk(p.foto) ? p.foto : "";
@@ -363,19 +392,13 @@ function viewAjustes() {
       <button type="button" id="logo-rm" class="link" data-act="tirar-logo" style="${fotoOk(r.logo) ? "" : "display:none"}">Remover logo</button>
     </div>
   </div>
-  <label>Ofertas de hoje</label>
+  <label>Frete</label>
   <div class="card" style="margin-bottom:6px">
     <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
       <div class="col"><b>Frete grátis hoje</b><span>Aparece no filtro "Frete grátis" do cliente</span></div>
       <button type="button" id="fg-btn" class="btn sm ${r.freteGratis === true ? "coral" : "line"}" data-act="frete-gratis">${r.freteGratis === true ? "Ligado" : "Desligado"}</button>
     </div>
   </div>
-  <label>Promoção do dia (aparece no slide e no filtro Promoções)</label>
-  <div class="row" style="gap:8px">
-    <input class="inp" id="promo-in" maxlength="60" placeholder="Ex.: 20% off no combo" value="${esc(typeof r.promocao === "string" ? r.promocao : "")}" style="flex:1">
-    <button type="button" class="btn coral sm" data-act="salvar-promo">Salvar</button>
-  </div>
-  <button type="button" class="link" data-act="tirar-promo" style="margin:6px 0 4px">Encerrar promoção</button>
   <form id="f-ajustes">
     <label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60" value="${esc(r.nome)}">
     <label>WhatsApp / telefone</label><input class="inp" name="telefone" type="tel" inputmode="tel" maxlength="20" value="${esc(r.telefone)}">
@@ -455,7 +478,8 @@ const ações = {
     catch (er) { toast("Não consegui remover."); }
   },
   "novo-item": () => abrirItem(null),
-  "editar-item": (t) => abrirItem(S.produtos.find((x) => x.id === t.dataset.id)),
+  "novo-combo": () => abrirCombo(null),
+  "editar-item": (t) => { const p = S.produtos.find((x) => x.id === t.dataset.id); if (p && p.combo) abrirCombo(p); else abrirItem(p); },
   fechar: () => closeSheet(),
   "fechar-bg": (t, e) => { if (e.target === t) closeSheet(); },
   "apagar-item": async () => {
@@ -512,6 +536,21 @@ document.addEventListener("submit", async (e) => {
       toast("Ajustes salvos.");
     } catch (er) { toast("Não consegui salvar."); }
     trava(false);
+  } else if (f.id === "f-combo") {
+    const itens = S.produtos.filter((x) => !x.combo).map((x) => ({ produtoId: x.id, nome: x.nome, qtd: Math.max(0, Math.min(20, parseInt(d["q_" + x.id], 10) || 0)), preco: Number(x.preco) || 0 })).filter((x) => x.qtd > 0);
+    if (!itens.length) { toast("Escolha pelo menos um produto para o combo."); return; }
+    const normal = itens.reduce((t, i) => t + i.preco * i.qtd, 0);
+    const preco = num(d.preco);
+    if (!(preco > 0)) { toast("Coloque o preço do combo."); return; }
+    trava(true);
+    const lista = itens.map((i) => `${i.qtd}x ${i.nome}`).join(" + ");
+    const dados = { nome: d.nome.trim(), descricao: lista, preco, precoNormal: Math.round(normal * 100) / 100, categoria: "Combos", combo: true,
+      itens: itens.map((i) => ({ produtoId: i.produtoId, nome: i.nome, qtd: i.qtd })), foto: fotoOk(S.foto) ? S.foto : "" };
+    try {
+      if (S.editando) await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", S.editando), dados);
+      else await addDoc(collection(db, "restaurants", S.user.uid, "produtos"), { ...dados, disponivel: true, createdAt: serverTimestamp() });
+      closeSheet(); toast("Combo salvo.");
+    } catch (er) { console.error(er); trava(false); toast("Não consegui salvar o combo."); }
   } else if (f.id === "f-item") {
     trava(true);
     const dados = { nome: d.nome.trim(), descricao: (d.descricao || "").trim(), preco: num(d.preco), categoria: d.categoria.trim(), foto: fotoOk(S.foto) ? S.foto : "" };
