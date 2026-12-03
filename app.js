@@ -363,6 +363,19 @@ function viewAjustes() {
       <button type="button" id="logo-rm" class="link" data-act="tirar-logo" style="${fotoOk(r.logo) ? "" : "display:none"}">Remover logo</button>
     </div>
   </div>
+  <label>Ofertas de hoje</label>
+  <div class="card" style="margin-bottom:6px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+      <div class="col"><b>Frete grátis hoje</b><span>Aparece no filtro "Frete grátis" do cliente</span></div>
+      <button type="button" id="fg-btn" class="btn sm ${r.freteGratis === true ? "coral" : "line"}" data-act="frete-gratis">${r.freteGratis === true ? "Ligado" : "Desligado"}</button>
+    </div>
+  </div>
+  <label>Promoção do dia (aparece no slide e no filtro Promoções)</label>
+  <div class="row" style="gap:8px">
+    <input class="inp" id="promo-in" maxlength="60" placeholder="Ex.: 20% off no combo" value="${esc(typeof r.promocao === "string" ? r.promocao : "")}" style="flex:1">
+    <button type="button" class="btn coral sm" data-act="salvar-promo">Salvar</button>
+  </div>
+  <button type="button" class="link" data-act="tirar-promo" style="margin:6px 0 4px">Encerrar promoção</button>
   <form id="f-ajustes">
     <label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60" value="${esc(r.nome)}">
     <label>WhatsApp / telefone</label><input class="inp" name="telefone" type="tel" inputmode="tel" maxlength="20" value="${esc(r.telefone)}">
@@ -414,6 +427,29 @@ const ações = {
     try { await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", p.id), { disponivel: novo }); } catch (e) { toast("Não consegui salvar."); }
   },
   "tirar-foto": () => { S.foto = ""; previewFoto(); },
+  "frete-gratis": async () => {
+    const novo = !(S.rest && S.rest.freteGratis === true);
+    try {
+      await updateDoc(doc(db, "restaurants", S.user.uid), { freteGratis: novo });
+      S.rest.freteGratis = novo;
+      const b = document.getElementById("fg-btn");
+      if (b) { b.textContent = novo ? "Ligado" : "Desligado"; b.className = "btn sm " + (novo ? "coral" : "line"); }
+      toast(novo ? "Frete grátis ligado." : "Frete grátis desligado.");
+    } catch (er) { toast("Não consegui salvar."); }
+  },
+  "salvar-promo": async () => {
+    const el = document.getElementById("promo-in"); const txt = el ? el.value.trim() : "";
+    if (!txt) { toast("Escreva a promoção primeiro."); return; }
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { promocao: txt }); S.rest.promocao = txt; toast("Promoção publicada."); }
+    catch (er) { toast("Não consegui salvar."); }
+  },
+  "tirar-promo": async () => {
+    try {
+      await updateDoc(doc(db, "restaurants", S.user.uid), { promocao: "" }); S.rest.promocao = "";
+      const el = document.getElementById("promo-in"); if (el) el.value = "";
+      toast("Promoção encerrada.");
+    } catch (er) { toast("Não consegui salvar."); }
+  },
   "tirar-logo": async () => {
     try { await updateDoc(doc(db, "restaurants", S.user.uid), { logo: "" }); S.rest.logo = ""; previewLogo(); toast("Logo removida."); }
     catch (er) { toast("Não consegui remover."); }
