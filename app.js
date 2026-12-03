@@ -282,17 +282,17 @@ function previewFoto() {
   const rm = document.getElementById("foto-rm");
   if (rm) rm.style.display = fotoOk(S.foto) ? "" : "none";
 }
-function reduzirFoto(file) {
+function reduzirFoto(file, max = 700, lim = 140000) {
   return new Promise((ok, no) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
-      const k = Math.min(1, 700 / Math.max(img.width, img.height));
+      const k = Math.min(1, max / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
       c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url);
       let q = 0.8, out = c.toDataURL("image/jpeg", q);
-      while (out.length > 140000 && q > 0.4) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
+      while (out.length > lim && q > 0.4) { q -= 0.1; out = c.toDataURL("image/jpeg", q); }
       ok(out);
     };
     img.onerror = () => { URL.revokeObjectURL(url); no(new Error("imagem")); };
@@ -303,6 +303,24 @@ document.addEventListener("change", async (e) => {
   if (e.target.id !== "foto-in" || !e.target.files || !e.target.files[0]) return;
   try { S.foto = await reduzirFoto(e.target.files[0]); previewFoto(); }
   catch (er) { toast("Não consegui usar essa foto. Tente outra."); }
+  e.target.value = "";
+});
+
+// --- logo da loja (guardada reduzida no próprio documento da loja) ---
+const logoHtml = (s) => fotoOk(s) ? `<img src="${esc(s)}" alt="" style="width:72px;height:72px;object-fit:cover;display:block">` : `<span style="font-size:28px;font-weight:700;color:var(--coral-d)">${esc(String((S.rest && S.rest.nome) || "?").trim().charAt(0).toUpperCase())}</span>`;
+function previewLogo() {
+  const el = document.getElementById("logo-prev");
+  if (el) el.innerHTML = logoHtml(S.rest && S.rest.logo);
+  const rm = document.getElementById("logo-rm");
+  if (rm) rm.style.display = S.rest && fotoOk(S.rest.logo) ? "" : "none";
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "logo-in" || !e.target.files || !e.target.files[0]) return;
+  try {
+    const out = await reduzirFoto(e.target.files[0], 300, 50000);
+    await updateDoc(doc(db, "restaurants", S.user.uid), { logo: out });
+    S.rest.logo = out; previewLogo(); toast("Logo salva.");
+  } catch (er) { toast("Não consegui salvar a logo. Tente outra foto."); }
   e.target.value = "";
 });
 
@@ -337,6 +355,14 @@ function viewAjustes() {
   const r = S.rest;
   return `<div class="title">ajustes</div>
   <div class="card"><div class="col"><b>Plano com o Pede Já</b><span>${r.exclusivo ? "Com exclusividade: comissão de 8%" : "Sem exclusividade: comissão de 9%"} · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
+  <label>Logo da loja</label>
+  <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
+    <div id="logo-prev" class="thumb" style="width:72px;height:72px;overflow:hidden;display:flex;align-items:center;justify-content:center">${logoHtml(r.logo)}</div>
+    <div>
+      <label class="btn line sm" style="margin:0;color:var(--navy);display:inline-flex;font-size:12px">Escolher logo<input type="file" id="logo-in" accept="image/*" hidden></label>
+      <button type="button" id="logo-rm" class="link" data-act="tirar-logo" style="${fotoOk(r.logo) ? "" : "display:none"}">Remover logo</button>
+    </div>
+  </div>
   <form id="f-ajustes">
     <label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60" value="${esc(r.nome)}">
     <label>WhatsApp / telefone</label><input class="inp" name="telefone" type="tel" inputmode="tel" maxlength="20" value="${esc(r.telefone)}">
@@ -388,6 +414,10 @@ const ações = {
     try { await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", p.id), { disponivel: novo }); } catch (e) { toast("Não consegui salvar."); }
   },
   "tirar-foto": () => { S.foto = ""; previewFoto(); },
+  "tirar-logo": async () => {
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { logo: "" }); S.rest.logo = ""; previewLogo(); toast("Logo removida."); }
+    catch (er) { toast("Não consegui remover."); }
+  },
   "novo-item": () => abrirItem(null),
   "editar-item": (t) => abrirItem(S.produtos.find((x) => x.id === t.dataset.id)),
   fechar: () => closeSheet(),
