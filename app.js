@@ -175,7 +175,7 @@ function refresh(tudo) {
   document.getElementById("nav").innerHTML = viewNav();
   const c = document.getElementById("content");
   // Na tela de ajustes não redesenha sozinho, para não apagar o que você está digitando.
-  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : viewAjustes();
+  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : viewAjustes(); if (S.tab === "ajustes") pintaCats();
 }
 
 function viewHeader() {
@@ -257,10 +257,10 @@ function cardPedido(p) {
 // --- cardápio ---
 function viewCardapio() {
   const grupos = {};
-  S.produtos.forEach((p) => { (grupos[p.categoria || "Outros"] = grupos[p.categoria || "Outros"] || []).push(p); });
-  const cats = Object.keys(grupos).sort((a, b) => a.localeCompare(b, "pt-BR"));
+  S.produtos.forEach((p) => { const k = normC(p.combo ? "Combos" : (p.categoria || "Outros")); (grupos[k] = grupos[k] || []).push(p); });
+  const cats = [...(grupos["combos"] ? ["Combos"] : []), ...catsOrdenadas(S.produtos.filter((x) => !x.combo))];
   return `<div class="title">cardápio</div><p class="sub">Acabou um item? Toque no botão ao lado dele e ele some do app do cliente.</p>
-  ${cats.map((c) => `<div class="cat">${esc(c)}</div>${grupos[c].sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map(cardProduto).join("")}`).join("")}
+  ${cats.map((c) => `<div class="cat">${esc(c)}</div>${(grupos[normC(c)] || []).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map(cardProduto).join("")}`).join("")}
   ${S.produtos.length ? "" : `<div class="empty">Seu cardápio está vazio.<br>Adicione o primeiro item.</div>`}
   <button class="btn dashed" data-act="novo-item">+ Adicionar item</button>
   <button class="btn dashed" data-act="novo-combo">🔥 Criar combo em promoção</button>`;
@@ -326,6 +326,48 @@ document.addEventListener("change", async (e) => {
 });
 
 // --- combos (aparecem só dentro da loja, para o cliente que entra para comprar) ---
+// --- categorias do cardápio (o dono escolhe os nomes e a ordem) ---
+const CATS_PADRAO = ["Hambúrgueres", "Porções", "Sobremesas", "Bebidas"];
+const normC = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+const catsAtuais = () => (S.rest && Array.isArray(S.rest.categorias) && S.rest.categorias.length ? [...S.rest.categorias] : [...CATS_PADRAO]);
+function catsOrdenadas(prods) {
+  const pres = new Map();
+  prods.forEach((p) => { const k = normC(p.categoria || "Outros"); if (!pres.has(k)) pres.set(k, p.categoria || "Outros"); });
+  const out = [];
+  catsAtuais().forEach((n) => { const k = normC(n); if (pres.has(k)) { out.push(n); pres.delete(k); } });
+  [...pres.values()].sort((a, b) => a.localeCompare(b, "pt-BR")).forEach((n) => out.push(n));
+  return out;
+}
+function pintaCats() {
+  const box = document.getElementById("cats-box"); if (!box) return;
+  const l = catsAtuais();
+  box.innerHTML = l.map((c, i) => `<div class="card" style="padding:8px 10px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:6px">
+    <b style="flex:1;min-width:0">${esc(c)}</b>
+    <button type="button" class="btn line sm" data-act="cat-up" data-i="${i}" ${i === 0 ? "disabled" : ""} aria-label="Subir">↑</button>
+    <button type="button" class="btn line sm" data-act="cat-down" data-i="${i}" ${i === l.length - 1 ? "disabled" : ""} aria-label="Descer">↓</button>
+    <button type="button" class="btn line sm" data-act="cat-ren" data-i="${i}" aria-label="Renomear">✎</button>
+    <button type="button" class="btn line sm" data-act="cat-del" data-i="${i}" aria-label="Remover" style="color:var(--coral-d)">✕</button></div></div>`).join("");
+}
+async function salvaCats(lista) {
+  try { await updateDoc(doc(db, "restaurants", S.user.uid), { categorias: lista }); S.rest.categorias = lista; pintaCats(); return true; }
+  catch (er) { toast("Não consegui salvar as categorias."); return false; }
+}
+// --- capa da loja ---
+const capaHtml = (s) => fotoOk(s) ? `<img src="${esc(s)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block">` : `<span style="color:var(--muted);font-size:13px">Sem capa</span>`;
+function previewCapa() {
+  const el = document.getElementById("capa-prev"); if (el) el.innerHTML = capaHtml(S.rest && S.rest.capa);
+  const rm = document.getElementById("capa-rm"); if (rm) rm.style.display = S.rest && fotoOk(S.rest.capa) ? "" : "none";
+}
+document.addEventListener("change", async (e) => {
+  if (e.target.id !== "capa-in" || !e.target.files || !e.target.files[0]) return;
+  try {
+    const out = await reduzirFoto(e.target.files[0], 900, 120000);
+    await updateDoc(doc(db, "restaurants", S.user.uid), { capa: out });
+    S.rest.capa = out; previewCapa(); toast("Capa salva.");
+  } catch (er) { toast("Não consegui salvar a capa. Tente outra foto."); }
+  e.target.value = "";
+});
+
 function abrirCombo(p) {
   S.editando = p ? p.id : null;
   S.foto = p && fotoOk(p.foto) ? p.foto : "";
@@ -357,7 +399,7 @@ function abrirItem(p) {
   S.editando = p ? p.id : null;
   S.foto = p && fotoOk(p.foto) ? p.foto : "";
   const cats = [...new Set(S.produtos.map((x) => x.categoria).filter(Boolean))];
-  const sug = ["Hambúrgueres", "Lanches", "Porções", "Bebidas", "Sobremesas", ...cats];
+  const sug = [...catsAtuais(), ...cats];
   document.getElementById("sheet-root").innerHTML = `<div class="sheet-bg" data-act="fechar-bg"><div class="sheet" role="dialog">
     <h2 class="brand" style="font-size:18px">${p ? "Editar item" : "Novo item"}</h2>
     <form id="f-item">
@@ -398,6 +440,20 @@ function viewAjustes() {
       <div class="col"><b>Frete grátis hoje</b><span>Aparece no filtro "Frete grátis" do cliente</span></div>
       <button type="button" id="fg-btn" class="btn sm ${r.freteGratis === true ? "coral" : "line"}" data-act="frete-gratis">${r.freteGratis === true ? "Ligado" : "Desligado"}</button>
     </div>
+  </div>
+  <label>Capa da loja</label>
+  <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
+    <div id="capa-prev" class="thumb" style="width:150px;height:84px;overflow:hidden;display:flex;align-items:center;justify-content:center">${capaHtml(r.capa)}</div>
+    <div>
+      <label class="btn line sm" style="margin:0;color:var(--navy);display:inline-flex;font-size:12px">Escolher capa<input type="file" id="capa-in" accept="image/*" hidden></label>
+      <button type="button" id="capa-rm" class="link" data-act="tirar-capa" style="${fotoOk(r.capa) ? "" : "display:none"}">Remover capa</button>
+    </div>
+  </div>
+  <label>Categorias do cardápio (na ordem em que o cliente vê)</label>
+  <div id="cats-box"></div>
+  <div class="row" style="gap:8px;margin-bottom:6px">
+    <input class="inp" id="cat-novo" maxlength="30" placeholder="Nova categoria. Ex.: Pizzas" style="flex:1">
+    <button type="button" class="btn coral sm" data-act="cat-add">Adicionar</button>
   </div>
   <form id="f-ajustes">
     <label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60" value="${esc(r.nome)}">
@@ -472,6 +528,37 @@ const ações = {
       const el = document.getElementById("promo-in"); if (el) el.value = "";
       toast("Promoção encerrada.");
     } catch (er) { toast("Não consegui salvar."); }
+  },
+  "tirar-capa": async () => {
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { capa: "" }); S.rest.capa = ""; previewCapa(); toast("Capa removida."); }
+    catch (er) { toast("Não consegui remover."); }
+  },
+  "cat-add": async () => {
+    const el = document.getElementById("cat-novo"); const nome = el ? el.value.trim() : "";
+    if (!nome) { toast("Escreva o nome da categoria."); return; }
+    const l = catsAtuais();
+    if (l.some((c) => normC(c) === normC(nome))) { toast("Essa categoria já existe."); return; }
+    l.push(nome); if (await salvaCats(l) && el) el.value = "";
+  },
+  "cat-up": async (t) => { const i = +t.dataset.i, l = catsAtuais(); if (i < 1) return; [l[i - 1], l[i]] = [l[i], l[i - 1]]; await salvaCats(l); },
+  "cat-down": async (t) => { const i = +t.dataset.i, l = catsAtuais(); if (i >= l.length - 1) return; [l[i + 1], l[i]] = [l[i], l[i + 1]]; await salvaCats(l); },
+  "cat-ren": async (t) => {
+    const i = +t.dataset.i, l = catsAtuais(), antigo = l[i];
+    const novo = (prompt("Novo nome da categoria:", antigo) || "").trim();
+    if (!novo || novo === antigo) return;
+    if (l.some((c, j) => j !== i && normC(c) === normC(novo))) { toast("Essa categoria já existe."); return; }
+    l[i] = novo;
+    if (!(await salvaCats(l))) return;
+    try {
+      await Promise.all(S.produtos.filter((p) => !p.combo && normC(p.categoria) === normC(antigo)).map((p) => updateDoc(doc(db, "restaurants", S.user.uid, "produtos", p.id), { categoria: novo })));
+      toast("Categoria renomeada.");
+    } catch (er) { toast("Renomeei a lista, mas alguns itens não mudaram. Tente de novo."); }
+  },
+  "cat-del": async (t) => {
+    const i = +t.dataset.i, l = catsAtuais(), nome = l[i];
+    const usados = S.produtos.filter((p) => !p.combo && normC(p.categoria) === normC(nome)).length;
+    if (!confirm(usados ? `Tirar "${nome}" da lista? Os ${usados} item(ns) dela continuam no cardápio e aparecem no fim.` : `Remover a categoria "${nome}"?`)) return;
+    l.splice(i, 1); await salvaCats(l);
   },
   "tirar-logo": async () => {
     try { await updateDoc(doc(db, "restaurants", S.user.uid), { logo: "" }); S.rest.logo = ""; previewLogo(); toast("Logo removida."); }
