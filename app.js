@@ -67,6 +67,33 @@ const S = {
 
 const taxaPct = () => (S.rest && S.rest.exclusivo ? 8 : 9);
 
+// ---------- pontos (1 ponto por R$ 1 nos itens; valem só na loja; expiram 90 dias após cada pedido) ----------
+const DIA_MS = 86400000, VALIDADE_DIAS = 90, MIN_PONTOS = 100;
+const tms = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : (typeof t === "number" ? t : Date.now()));
+function calcPontos(pedidos, resgates, cfg, agora = Date.now()) {
+  const desde = cfg && cfg.pontosDesde ? tms(cfg.pontosDesde) : null;
+  const fim = cfg && cfg.pontosEncerradoEm ? tms(cfg.pontosEncerradoEm) : null;
+  const ev = [];
+  if (desde !== null) pedidos.forEach((p) => {
+    const t = tms(p.createdAt), pts = Math.floor(Number(p.subtotal) || 0);
+    if (p.status === "entregue" && pts > 0 && t >= desde && (fim === null || t < fim)) ev.push({ k: 0, t, pts });
+  });
+  resgates.forEach((r) => { if (r.status !== "recusado") ev.push({ k: 1, t: tms(r.createdAt), pts: Number(r.pontos) || 0 }); });
+  ev.sort((a, b) => a.t - b.t || a.k - b.k);
+  let lotes = [], deficit = 0;
+  ev.forEach((e) => {
+    lotes = lotes.filter((l) => e.t - l.t < VALIDADE_DIAS * DIA_MS);
+    if (e.k === 0) lotes.push({ t: e.t, pts: e.pts });
+    else {
+      let falta = e.pts;
+      for (const l of lotes) { const u = Math.min(l.pts, falta); l.pts -= u; falta -= u; if (!falta) break; }
+      lotes = lotes.filter((l) => l.pts > 0); deficit += falta;
+    }
+  });
+  lotes = lotes.filter((l) => agora - l.t < VALIDADE_DIAS * DIA_MS);
+  return { saldo: lotes.reduce((a, l) => a + l.pts, 0), prox: lotes.length ? Math.max(0, Math.ceil((lotes[0].t + VALIDADE_DIAS * DIA_MS - agora) / DIA_MS)) : null, deficit };
+}
+
 // ---------- aviso de pedido novo ----------
 let audioCtx = null;
 function destravarAudio() {
@@ -111,7 +138,15 @@ function alertaNovo() {
 function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; }
 function ligar(uid) {
   desligar();
-  S.firstOrders = true; S.produtos = []; S.pedidos = [];
+  S.firstOrders = true; S.produtos = []; S.pedidos = []; S.resgates = []; S.brindes = [];
+  S.unsubs.push(onSnapshot(query(collection(db, "resgates"), where("rid", "==", uid)), (s) => {
+    S.resgates = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => tms(b.createdAt) - tms(a.createdAt));
+    refresh();
+  }, falhaLeitura));
+  S.unsubs.push(onSnapshot(collection(db, "restaurants", uid, "brindes"), (s) => {
+    S.brindes = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (Number(a.pontos) || 0) - (Number(b.pontos) || 0));
+    refresh();
+  }, falhaLeitura));
   S.unsubs.push(onSnapshot(doc(db, "restaurants", uid), (s) => { if (s.exists()) { S.rest = s.data(); refresh(); } }, falhaLeitura));
   S.unsubs.push(onSnapshot(collection(db, "restaurants", uid, "produtos"), (s) => {
     S.produtos = s.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -175,7 +210,7 @@ function refresh(tudo) {
   document.getElementById("nav").innerHTML = viewNav();
   const c = document.getElementById("content");
   // Na tela de ajustes não redesenha sozinho, para não apagar o que você está digitando.
-  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : viewAjustes(); if (S.tab === "ajustes") pintaCats();
+  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : viewAjustes(); if (S.tab === "ajustes") { pintaCats(); pintaPontos(); }
 }
 
 function viewHeader() {
@@ -215,6 +250,20 @@ function viewSetup() {
     <button class="btn line block" data-act="sair" style="margin-top:12px">Sair</button></div>`;
 }
 
+// --- resgates de pontos ---
+function cardsResgates() {
+  const pend = S.resgates.filter((x) => x.status === "pendente");
+  if (!pend.length) return "";
+  return pend.map((x) => {
+    const peds = S.pedidos.filter((p) => p.clienteId === x.clienteId);
+    const pt = calcPontos(peds, S.resgates.filter((y) => y.clienteId === x.clienteId), S.rest);
+    return `<div class="card new"><div class="row"><b style="font-size:15px;font-weight:600">🎁 Resgate de pontos</b><span class="pill">${Number(x.pontos) || 0} pts</span></div>
+      <div class="col" style="margin-top:6px"><b>${esc(x.clienteNome)}</b><span>${esc(x.clienteTelefone || "")} · ${ago(tms(x.createdAt))}</span><span>Brinde: <b style="color:var(--navy)">${esc(x.nome)}</b></span>
+      ${pt.deficit > 0 ? `<span style="color:var(--coral-d);font-weight:600">⚠ O cliente não tem pontos suficientes. Recuse este resgate.</span>` : `<span>Envie o brinde junto no próximo pedido dele.</span>`}</div>
+      <div class="acts"><button class="btn line" data-act="resgate" data-id="${esc(x.id)}" data-to="recusado">Recusar</button><button class="btn coral" data-act="resgate" data-id="${esc(x.id)}" data-to="entregue">Brinde entregue</button></div></div>`;
+  }).join("");
+}
+
 // --- pedidos ---
 function viewPedidos() {
   const r = S.rest;
@@ -223,6 +272,7 @@ function viewPedidos() {
   const lista = S.sub === "agora" ? agora : feitos;
   return `
   <div class="title">pedidos</div>
+  ${cardsResgates()}
   ${r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Pede Já</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
   <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
@@ -244,7 +294,7 @@ function cardPedido(p) {
   return `<div class="card ${p.status === "novo" ? "new" : ""}">
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}</span></div>
-    <div class="itens">${lista}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
+    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     <div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
@@ -326,6 +376,26 @@ document.addEventListener("change", async (e) => {
 });
 
 // --- combos (aparecem só dentro da loja, para o cliente que entra para comprar) ---
+// --- programa de pontos (dono) ---
+function pintaPontos() {
+  const box = document.getElementById("pontos-box"); if (!box) return;
+  const r = S.rest, ativo = r.pontosAtivo === true, enc = r.pontosEncerrado === true;
+  const dt = (t) => new Date(tms(t)).toLocaleDateString("pt-BR");
+  const status = !ativo
+    ? `<div class="col"><b>Programa desligado</b><span>O cliente ganha 1 ponto a cada R$ 1 em itens e troca por brindes que você cadastra abaixo (a partir de ${MIN_PONTOS} pontos). Os pontos valem só na sua loja e expiram 90 dias depois de cada pedido. Depois de ativado, não dá para desfazer: só encerrar.</span></div><button type="button" class="btn coral block" style="margin-top:10px" data-act="pontos-ativar">Ativar programa de pontos</button>`
+    : enc
+      ? `<div class="col"><b>Programa encerrado em ${dt(r.pontosEncerradoEm)}</b><span>Não gera pontos novos. Os clientes ainda podem trocar os pontos que já têm até vencerem, por isso mantenha pelo menos um brinde.</span></div>`
+      : `<div class="col"><b>Programa ativo desde ${dt(r.pontosDesde)}</b><span>Os pontos são dados quando você marca o pedido como entregue.</span></div><button type="button" class="btn line block" style="margin-top:10px;color:var(--coral-d)" data-act="pontos-encerrar">Encerrar programa (para de dar pontos novos)</button>`;
+  box.innerHTML = `<div class="card">${status}</div>
+    <div class="cat" style="margin-top:10px">Brindes que o cliente pode trocar</div>
+    ${S.brindes.length ? S.brindes.map((b) => `<div class="card" style="padding:8px 10px;margin-top:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div class="col" style="min-width:0;flex:1"><b>${esc(b.nome)}</b><span>${Number(b.pontos) || 0} pontos</span></div><button type="button" class="btn line sm" data-act="brinde-del" data-id="${esc(b.id)}" style="color:var(--coral-d)" aria-label="Remover">✕</button></div></div>`).join("") : `<div class="empty" style="padding:10px">Nenhum brinde ainda.</div>`}
+    <div class="row" style="gap:8px;margin-top:8px">
+      <input class="inp" id="brinde-nome" maxlength="50" placeholder="Brinde. Ex.: Coca-cola 1L" style="flex:1">
+      <input class="inp" id="brinde-pts" type="number" min="${MIN_PONTOS}" inputmode="numeric" placeholder="Pontos" style="width:96px;flex:none">
+    </div>
+    <button type="button" class="btn line block" style="margin-top:8px" data-act="brinde-add">Adicionar brinde</button>`;
+}
+
 // --- categorias do cardápio (o dono escolhe os nomes e a ordem) ---
 const CATS_PADRAO = ["Hambúrgueres", "Porções", "Sobremesas", "Bebidas"];
 const normC = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
@@ -449,6 +519,8 @@ function viewAjustes() {
       <button type="button" id="capa-rm" class="link" data-act="tirar-capa" style="${fotoOk(r.capa) ? "" : "display:none"}">Remover capa</button>
     </div>
   </div>
+  <label>Programa de pontos</label>
+  <div id="pontos-box"></div>
   <label>Categorias do cardápio (na ordem em que o cliente vê)</label>
   <div id="cats-box"></div>
   <div class="row" style="gap:8px;margin-bottom:6px">
@@ -528,6 +600,38 @@ const ações = {
       const el = document.getElementById("promo-in"); if (el) el.value = "";
       toast("Promoção encerrada.");
     } catch (er) { toast("Não consegui salvar."); }
+  },
+  "pontos-ativar": async () => {
+    if (!S.brindes.length) { toast("Cadastre pelo menos um brinde antes de ativar."); return; }
+    if (!confirm("Ativar o programa de pontos? Depois de ativado não dá para desligar, só encerrar (os clientes continuam podendo trocar os pontos que já ganharam).")) return;
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { pontosAtivo: true, pontosDesde: serverTimestamp() }); toast("Programa de pontos ativado."); }
+    catch (er) { console.error(er); toast("Não consegui ativar."); }
+  },
+  "pontos-encerrar": async () => {
+    if (!S.brindes.length) { toast("Mantenha pelo menos um brinde para os clientes trocarem."); return; }
+    if (!confirm("Encerrar o programa? Para de dar pontos novos. Os clientes ainda podem trocar os pontos que já têm, até vencerem, e você precisa entregar o brinde.")) return;
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { pontosEncerrado: true, pontosEncerradoEm: serverTimestamp() }); toast("Programa encerrado."); }
+    catch (er) { console.error(er); toast("Não consegui encerrar."); }
+  },
+  "brinde-add": async () => {
+    const n = document.getElementById("brinde-nome"), q = document.getElementById("brinde-pts");
+    const nome = n ? n.value.trim() : "", pts = q ? parseInt(q.value, 10) : 0;
+    if (!nome) { toast("Escreva o nome do brinde."); return; }
+    if (!(pts >= MIN_PONTOS)) { toast("O brinde precisa custar pelo menos " + MIN_PONTOS + " pontos."); return; }
+    try { await addDoc(collection(db, "restaurants", S.user.uid, "brindes"), { nome, pontos: pts, ativo: true, createdAt: serverTimestamp() }); if (n) n.value = ""; if (q) q.value = ""; toast("Brinde adicionado."); }
+    catch (er) { console.error(er); toast("Não consegui salvar o brinde."); }
+  },
+  "brinde-del": async (t) => {
+    if (S.rest.pontosEncerrado === true && S.brindes.length <= 1) { toast("Com o programa encerrado, mantenha pelo menos um brinde para os clientes trocarem."); return; }
+    const b = S.brindes.find((x) => x.id === t.dataset.id); if (!b) return;
+    if (!confirm(`Remover o brinde "${b.nome}"?`)) return;
+    try { await deleteDoc(doc(db, "restaurants", S.user.uid, "brindes", b.id)); toast("Brinde removido."); }
+    catch (er) { console.error(er); toast("Não consegui remover."); }
+  },
+  resgate: async (t) => {
+    const to = t.dataset.to;
+    try { await updateDoc(doc(db, "resgates", t.dataset.id), { status: to, updatedAt: serverTimestamp() }); toast(to === "entregue" ? "Resgate concluído." : "Resgate recusado. Os pontos voltam para o cliente."); }
+    catch (er) { console.error(er); toast("Não consegui atualizar."); }
   },
   "tirar-capa": async () => {
     try { await updateDoc(doc(db, "restaurants", S.user.uid), { capa: "" }); S.rest.capa = ""; previewCapa(); toast("Capa removida."); }
