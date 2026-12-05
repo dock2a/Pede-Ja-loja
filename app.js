@@ -542,7 +542,7 @@ function viewAjustes() {
   <label>Cupom de boas-vindas</label>
   <div class="card" style="margin-bottom:6px">
     <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
-      <div class="col"><b>R$ 10 no 1º pedido do cliente</b><span>Participar: R$ 5 saem da sua loja e R$ 5 o Fominhass cobre. Seu selo 🎟 aparece para quem ainda não pediu no app.</span></div>
+      <div class="col"><b>R$ 10 no 1º pedido do cliente</b><span>Pedido mínimo de R$ 25 em itens. R$ 5 saem da sua loja e R$ 5 o Fominhass cobre. Seu selo 🎟 aparece para quem ainda não pediu no app.</span></div>
       <button type="button" id="cp-btn" class="btn sm ${r.cupomBoasVindas === true ? "coral" : "line"}" data-act="cupom-bv">${r.cupomBoasVindas === true ? "Ligado" : "Desligado"}</button>
     </div>
   </div>
