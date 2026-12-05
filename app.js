@@ -1,4 +1,4 @@
-// Pede Já Parceiros — app do restaurante
+// Fominhass Parceiros — app do restaurante
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, onAuthStateChanged, createUserWithEmailAndPassword,
@@ -44,7 +44,7 @@ const ago = (ms) => {
   return new Date(ms).toLocaleDateString("pt-BR");
 };
 
-const LOGO = `<svg viewBox="0 0 120 120" width="38" height="38" aria-hidden="true"><circle cx="60" cy="60" r="60" fill="#FF4438"/><g fill="none" stroke="#FFF4E8" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"><polyline points="36,38 56,60 36,82" opacity="0.5"/><polyline points="62,38 82,60 62,82"/></g></svg>`;
+const LOGO = `<img src="mascote.png" alt="" height="38" style="width:auto;display:block">`;
 const ICON = {
   pedidos: `<svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h3"/></svg>`,
   cardapio: `<svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h10"/></svg>`,
@@ -96,7 +96,7 @@ function calcPontos(pedidos, resgates, cfg, agora = Date.now()) {
 }
 
 const AV_OPCOES = {
-  atendimento: { titulo: "Atendimento", ops: [["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
+  atendimento: { titulo: "Atendimento", ops: [["Muito Bom", 5, "#1F7A44"], ["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
   produto: { titulo: "Produto", ops: [["Muito Bom", 5, "#1F7A44"], ["Bom", 4, "#2E9E5B"], ["Regular", 3, "#E8A317"], ["Ruim", 1, "#E0443A"]] },
   entrega: { titulo: "Entrega", ops: [["Rápido", 5, "#2E9E5B"], ["Demorou um Pouco", 3, "#E8A317"], ["Demorada", 1, "#E0443A"]] },
 };
@@ -239,7 +239,7 @@ function viewNav() {
 function viewAuth() {
   const cad = S.authMode === "cadastro";
   app.innerHTML = `<div class="center">
-    <div class="logo-big">${LOGO.replace('width="38" height="38"', 'width="52" height="52"')}<div><div class="brand" style="font-size:24px">Pede Já</div><div style="font-size:12px;color:var(--muted);font-weight:600">Parceiros · app do restaurante</div></div></div>
+    <div class="logo-big">${LOGO.replace('height="38"', 'height="52"')}<div><div class="brand" style="font-size:24px">Fominhass</div><div style="font-size:12px;color:var(--muted);font-weight:600">Parceiros · app do restaurante</div></div></div>
     <div class="tabs2"><button class="chip ${cad ? "" : "on"}" data-act="modo" data-modo="entrar">Entrar</button><button class="chip ${cad ? "on" : ""}" data-act="modo" data-modo="cadastro">Cadastrar meu restaurante</button></div>
     <form id="${cad ? "f-cadastro" : "f-entrar"}" autocomplete="on">
       ${cad ? `<label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60">
@@ -301,7 +301,7 @@ function viewPedidos() {
   return `
   <div class="title">pedidos</div>
   ${cardsResgates()}
-  ${r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Pede Já</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
+  ${r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
   <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
   ${lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
@@ -326,7 +326,7 @@ function cardPedido(p) {
     <div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
-      <div class="r m"><span>Comissão do Pede Já (${pct}%)</span><span>− ${money(comissao)}</span></div>
+      <div class="r m"><span>Comissão do Fominhass (${pct}%)</span><span>− ${money(comissao)}</span></div>
       <div class="r m"><span>Entrega (fica com você)</span><span>+ ${money(entrega)}</span></div>
       <div class="r t"><span>Você recebe</span><span>${money(recebe)}</span></div>
     </div>${acoes}</div>`;
@@ -523,7 +523,7 @@ function closeSheet() { const r = document.getElementById("sheet-root"); if (r) 
 function viewAjustes() {
   const r = S.rest;
   return `<div class="title">ajustes</div>
-  <div class="card"><div class="col"><b>Plano com o Pede Já</b><span>${r.exclusivo ? "Com exclusividade: comissão de 8%" : "Sem exclusividade: comissão de 9%"} · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
+  <div class="card"><div class="col"><b>Plano com o Fominhass</b><span>${r.exclusivo ? "Com exclusividade: comissão de 8%" : "Sem exclusividade: comissão de 9%"} · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
   <label>Logo da loja</label>
   <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
     <div id="logo-prev" class="thumb" style="width:72px;height:72px;overflow:hidden;display:flex;align-items:center;justify-content:center">${logoHtml(r.logo)}</div>
