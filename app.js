@@ -322,7 +322,7 @@ function cardPedido(p) {
   return `<div class="card ${p.status === "novo" ? "new" : ""}">
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}</span></div>
-    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
+    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.desconto ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.desconto)} de desconto (R$ ${(p.desconto / 2).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     <div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
@@ -539,6 +539,13 @@ function viewAjustes() {
       <button type="button" id="fg-btn" class="btn sm ${r.freteGratis === true ? "coral" : "line"}" data-act="frete-gratis">${r.freteGratis === true ? "Ligado" : "Desligado"}</button>
     </div>
   </div>
+  <label>Cupom de boas-vindas</label>
+  <div class="card" style="margin-bottom:6px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+      <div class="col"><b>R$ 10 no 1º pedido do cliente</b><span>Participar: R$ 5 saem da sua loja e R$ 5 o Fominhass cobre. Seu selo 🎟 aparece para quem ainda não pediu no app.</span></div>
+      <button type="button" id="cp-btn" class="btn sm ${r.cupomBoasVindas === true ? "coral" : "line"}" data-act="cupom-bv">${r.cupomBoasVindas === true ? "Ligado" : "Desligado"}</button>
+    </div>
+  </div>
   <label>Capa da loja</label>
   <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
     <div id="capa-prev" class="thumb" style="width:150px;height:84px;overflow:hidden;display:flex;align-items:center;justify-content:center">${capaHtml(r.capa)}</div>
@@ -614,6 +621,16 @@ const ações = {
       const b = document.getElementById("fg-btn");
       if (b) { b.textContent = novo ? "Ligado" : "Desligado"; b.className = "btn sm " + (novo ? "coral" : "line"); }
       toast(novo ? "Frete grátis ligado." : "Frete grátis desligado.");
+    } catch (er) { toast("Não consegui salvar."); }
+  },
+  "cupom-bv": async () => {
+    const novo = !(S.rest && S.rest.cupomBoasVindas === true);
+    try {
+      await updateDoc(doc(db, "restaurants", S.user.uid), { cupomBoasVindas: novo });
+      S.rest.cupomBoasVindas = novo;
+      const x = document.getElementById("cp-btn");
+      if (x) { x.textContent = novo ? "Ligado" : "Desligado"; x.className = "btn sm " + (novo ? "coral" : "line"); }
+      toast(novo ? "Cupom de boas-vindas ligado." : "Cupom de boas-vindas desligado.");
     } catch (er) { toast("Não consegui salvar."); }
   },
   "salvar-promo": async () => {
