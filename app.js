@@ -608,6 +608,8 @@ function viewAjustes() {
     <label>Endereço do restaurante</label><input class="inp" name="endereco" maxlength="120" value="${esc(r.endereco)}">
     <label>Taxa de entrega (R$) — quem entrega é a sua loja</label><input class="inp" name="taxa" inputmode="decimal" value="${(Number(r.taxaEntrega) || 0).toFixed(2).replace(".", ",")}">
     <label>Tempo de preparo e entrega</label><input class="inp" name="tempo" maxlength="20" placeholder="Ex.: 30-40 min" value="${esc(r.tempoPreparo)}">
+    <label>Horário de funcionamento</label><input class="inp" name="horario" maxlength="60" placeholder="Ex.: Abre seg a dom, das 18h às 23h" value="${esc(r.horario)}">
+    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Aparece para o cliente só quando a sua loja está fechada. Escreva do jeito que quiser.</p>
     <button class="btn coral block" style="margin-top:18px" type="submit">Salvar ajustes</button>
   </form>
   <button class="btn line block" style="margin-top:12px" data-act="teste">Criar pedido de teste</button>
@@ -817,7 +819,7 @@ document.addEventListener("submit", async (e) => {
   } else if (f.id === "f-ajustes") {
     trava(true);
     try {
-      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim() });
+      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim() });
       toast("Ajustes salvos.");
     } catch (er) { toast("Não consegui salvar."); }
     trava(false);
