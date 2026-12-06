@@ -301,7 +301,7 @@ function viewPedidos() {
   return `
   <div class="title">pedidos</div>
   ${cardsResgates()}
-  ${r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
+  ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
   <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
   ${lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
@@ -523,7 +523,7 @@ function closeSheet() { const r = document.getElementById("sheet-root"); if (r) 
 function viewAjustes() {
   const r = S.rest;
   return `<div class="title">ajustes</div>
-  <div class="card"><div class="col"><b>Plano com o Fominhass</b><span>Comissão de 12% sobre os itens · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
+  <div class="card"><div class="col"><b>Plano com o Fominhass</b><span>Comissão de 12% sobre os itens · ${r.status === "ativo" ? "Loja aprovada" : r.status === "suspenso" ? "Loja suspensa" : "Aguardando aprovação"}</span></div></div>
   <label>Logo da loja</label>
   <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
     <div id="logo-prev" class="thumb" style="width:72px;height:72px;overflow:hidden;display:flex;align-items:center;justify-content:center">${logoHtml(r.logo)}</div>
