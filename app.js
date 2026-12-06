@@ -362,7 +362,7 @@ function cardPedido(p) {
   return `<div class="card ${p.status === "novo" ? "new" : ""}">
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}</span></div>
-    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.desconto ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.desconto)} de desconto (R$ ${(p.desconto / 2).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
+    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     <div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
@@ -648,8 +648,13 @@ const ações = {
     const to = t.dataset.to;
     if (to === "recusado" && !confirm("Recusar este pedido?")) return;
     t.disabled = true;
-    try { await updateDoc(doc(db, "orders", t.dataset.id), { status: to, updatedAt: serverTimestamp() }); }
-    catch (e) { t.disabled = false; toast("Não consegui atualizar o pedido."); }
+    try {
+      await updateDoc(doc(db, "orders", t.dataset.id), { status: to, updatedAt: serverTimestamp() });
+      const ped = S.pedidos.find((x) => x.id === t.dataset.id);
+      if (to === "entregue" && ped && ped.indicacao && ped.indicacao.tipo === "amigo") {
+        try { await updateDoc(doc(db, "indicacoes", ped.clienteId), { entregue: true }); } catch (e2) { console.error(e2); }
+      }
+    } catch (e) { t.disabled = false; toast("Não consegui atualizar o pedido."); }
   },
   disp: async (t) => {
     const p = S.produtos.find((x) => x.id === t.dataset.id); if (!p) return;
