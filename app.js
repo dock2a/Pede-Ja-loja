@@ -66,7 +66,7 @@ const S = {
   produtos: [], pedidos: [], unsubs: [], firstOrders: true, pendingProfile: null, editando: null, foto: "",
 };
 
-const taxaPct = () => (S.rest && S.rest.exclusivo ? 8 : 9);
+const taxaPct = () => 12;
 
 // ---------- pontos (1 ponto por R$ 1 nos itens; valem só na loja; expiram 90 dias após cada pedido) ----------
 const DIA_MS = 86400000, VALIDADE_DIAS = 90, MIN_PONTOS = 100;
@@ -523,7 +523,7 @@ function closeSheet() { const r = document.getElementById("sheet-root"); if (r) 
 function viewAjustes() {
   const r = S.rest;
   return `<div class="title">ajustes</div>
-  <div class="card"><div class="col"><b>Plano com o Fominhass</b><span>${r.exclusivo ? "Com exclusividade: comissão de 8%" : "Sem exclusividade: comissão de 9%"} · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
+  <div class="card"><div class="col"><b>Plano com o Fominhass</b><span>Comissão de 12% sobre os itens · ${r.status === "ativo" ? "Loja aprovada" : "Aguardando aprovação"}</span></div></div>
   <label>Logo da loja</label>
   <div class="row" style="gap:14px;align-items:center;margin-bottom:6px">
     <div id="logo-prev" class="thumb" style="width:72px;height:72px;overflow:hidden;display:flex;align-items:center;justify-content:center">${logoHtml(r.logo)}</div>
