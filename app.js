@@ -286,6 +286,7 @@ function viewAuth() {
       <label>Taxa de entrega (R$)</label><input class="inp" name="taxa" inputmode="decimal" placeholder="Ex.: 5,00">` : ""}
       <label>E-mail</label><input class="inp" name="email" type="email" required autocomplete="email">
       <label>Senha</label><input class="inp" name="senha" type="password" required minlength="6" autocomplete="${cad ? "new-password" : "current-password"}" placeholder="Mínimo de 6 caracteres">
+      ${cad ? `<label style="display:flex;gap:10px;align-items:flex-start;margin-top:16px;font-size:13px;font-weight:500;line-height:1.4"><input type="checkbox" name="aceite" value="1" required style="width:20px;height:20px;margin-top:1px;flex:none"><span>Li e aceito o <a href="termos.html" target="_blank" rel="noopener">Termo de Parceria</a> (comissão de 12% sobre os itens dos pedidos entregues).</span></label>` : ""}
       ${S.erro ? `<div class="err">${esc(S.erro)}</div>` : ""}
       <button class="btn coral block" style="margin-top:18px" type="submit">${cad ? "Criar minha conta" : "Entrar"}</button>
       ${cad ? "" : `<div style="text-align:center;margin-top:14px"><button type="button" class="link" data-act="esqueci">Esqueci minha senha</button></div>`}
@@ -613,6 +614,7 @@ function viewAjustes() {
     <button class="btn coral block" style="margin-top:18px" type="submit">Salvar ajustes</button>
   </form>
   <button class="btn line block" style="margin-top:12px" data-act="teste">Criar pedido de teste</button>
+  <p class="sub" style="margin-top:16px;text-align:center;font-size:13px"><a href="termos.html" target="_blank" rel="noopener">Termo de Parceria</a></p>
   <button class="btn line block" style="margin-top:12px" data-act="sair">Sair da conta</button>
   <p class="sub" style="margin-top:18px;text-align:center">${esc(S.user.email)}</p>`;
 }
@@ -806,8 +808,9 @@ document.addEventListener("submit", async (e) => {
     try { await signInWithEmailAndPassword(auth, d.email.trim(), d.senha); }
     catch (er) { S.erro = erroMsg(er); viewAuth(); }
   } else if (f.id === "f-cadastro") {
+    if (!d.aceite) { S.erro = "Para continuar, marque que leu e aceita o Termo de Parceria."; return viewAuth(); }
     trava(true); S.erro = "";
-    S.pendingProfile = { nome: d.nome.trim(), telefone: (d.telefone || "").trim(), endereco: "", taxaEntrega: num(d.taxa), tempoPreparo: "" };
+    S.pendingProfile = { aceiteTermos: { versao: "2026-12-06", em: new Date().toISOString() }, nome: d.nome.trim(), telefone: (d.telefone || "").trim(), endereco: "", taxaEntrega: num(d.taxa), tempoPreparo: "" };
     try { await createUserWithEmailAndPassword(auth, d.email.trim(), d.senha); }
     catch (er) { S.pendingProfile = null; S.erro = erroMsg(er); viewAuth(); }
   } else if (f.id === "f-setup") {
