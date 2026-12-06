@@ -136,14 +136,52 @@ function toast(msg, coral) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => t.remove(), 4000);
 }
+let alarmeTimer = null, somAlarme = null;
+function paraSom() { try { if (somAlarme) { somAlarme.pause(); somAlarme.currentTime = 0; } } catch (e) {} }
+function alarme() {
+  const n = S.pedidos.filter((p) => p.status === "novo").length;
+  document.title = n ? `(${n}) Pedido novo! · Fominhass` : "Fominhass Parceiros";
+  if (n && !alarmeTimer) {
+    try {
+      if (!somAlarme) { somAlarme = new Audio("alarme.mp3"); somAlarme.loop = true; }
+      somAlarme.currentTime = 0; somAlarme.play().catch(() => {});
+    } catch (e) {}
+    setTimeout(() => { if (alarmeTimer && (!somAlarme || somAlarme.paused)) bip(); }, 700);
+    alarmeTimer = setInterval(() => {
+      if (!S.pedidos.some((p) => p.status === "novo")) return alarme();
+      try { navigator.vibrate && navigator.vibrate([250, 120, 250, 120, 400]); } catch (e) {}
+      if (!somAlarme || somAlarme.paused) { try { somAlarme.play().catch(() => bip()); } catch (e) { bip(); } }
+    }, 7000);
+  }
+  if (!n && alarmeTimer) { clearInterval(alarmeTimer); alarmeTimer = null; paraSom(); }
+}
+async function avisoSistema() {
+  try {
+    if (!document.hidden || !("Notification" in window) || Notification.permission !== "granted") return;
+    const op = { body: "Toque para abrir e aceitar.", icon: "icon-192.png", badge: "icon-192.png", vibrate: [250, 120, 250, 120, 400], tag: "pedido-novo", renotify: true, requireInteraction: true };
+    const reg = navigator.serviceWorker && (await navigator.serviceWorker.getRegistration());
+    if (reg) reg.showNotification("🔔 Pedido novo!", op); else new Notification("🔔 Pedido novo!", op);
+  } catch (e) {}
+}
+let telaLigada = null;
+async function manterTela() {
+  try {
+    if (!("wakeLock" in navigator) || telaLigada || document.hidden) return;
+    telaLigada = await navigator.wakeLock.request("screen");
+    telaLigada.addEventListener("release", () => { telaLigada = null; });
+  } catch (e) {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden && S.user) manterTela(); });
+const avisosCard = () => ("Notification" in window && Notification.permission === "default"
+  ? `<div class="card sand"><div class="row"><div class="col"><b>Avisos no celular</b><span>Receba o aviso de pedido novo mesmo com o app em segundo plano.</span></div><button class="btn coral sm" data-act="avisos">Ativar</button></div></div>` : "");
 function alertaNovo() {
-  bip();
+  avisoSistema();
   try { navigator.vibrate && navigator.vibrate([250, 120, 250, 120, 400]); } catch (e) {}
   toast("🔔 Pedido novo chegou!", true);
 }
 
 // ---------- Firebase: dados ----------
-function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; }
+function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; if (alarmeTimer) { clearInterval(alarmeTimer); alarmeTimer = null; } paraSom(); document.title = "Fominhass Parceiros"; }
 function ligar(uid) {
   desligar();
   S.firstOrders = true; S.produtos = []; S.pedidos = []; S.resgates = []; S.brindes = []; S.avals = [];
@@ -172,6 +210,7 @@ function ligar(uid) {
       if (chegou) alertaNovo();
     }
     S.firstOrders = false;
+    alarme(); manterTela();
     refresh();
   }, falhaLeitura));
 }
@@ -301,6 +340,7 @@ function viewPedidos() {
   return `
   <div class="title">pedidos</div>
   ${cardsResgates()}
+  ${avisosCard()}
   ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
   <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
@@ -593,6 +633,10 @@ const ações = {
     const email = (document.querySelector("#f-entrar [name=email]") || {}).value;
     if (!email) { S.erro = "Digite seu e-mail e toque em “Esqueci minha senha” de novo."; return viewAuth(); }
     try { await sendPasswordResetEmail(auth, email.trim()); toast("Enviamos um e-mail para trocar a senha."); } catch (e) { S.erro = erroMsg(e); viewAuth(); }
+  },
+  avisos: async () => {
+    try { const r = await Notification.requestPermission(); toast(r === "granted" ? "Avisos ativados." : "Avisos não liberados. Você pode liberar nas configurações do navegador."); } catch (e) {}
+    refresh(true);
   },
   aberto: async () => {
     const novo = !S.rest.aberto;
