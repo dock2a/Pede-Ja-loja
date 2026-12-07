@@ -6,7 +6,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, addDoc, collection,
-  query, where, onSnapshot, serverTimestamp,
+  query, where, onSnapshot, serverTimestamp, writeBatch,
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -182,6 +182,17 @@ function alertaNovo() {
 
 // ---------- Firebase: dados ----------
 function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; if (alarmeTimer) { clearInterval(alarmeTimer); alarmeTimer = null; } paraSom(); document.title = "Fominhass Parceiros"; }
+// pausa automática: cozinha cheia
+const emAndamento = () => S.pedidos.filter((p) => p.status === "novo" || p.status === "preparo").length;
+function verificaPausa() {
+  const r = S.rest; if (!r || r.status !== "ativo" || S.pausando) return;
+  const lim = Number(r.limitePedidos) || 0, n = emAndamento();
+  if (S.sobrepoe && n < lim) S.sobrepoe = false;
+  const deve = lim > 0 && n >= lim && !!r.aberto && !S.sobrepoe;
+  if (!!r.pausado === deve) return;
+  S.pausando = true;
+  updateDoc(doc(db, "restaurants", S.user.uid), { pausado: deve }).then(() => { if (deve) toast("Cozinha cheia: pausamos novos pedidos por enquanto."); }).catch(() => {}).finally(() => { S.pausando = false; });
+}
 function ligar(uid) {
   desligar();
   S.firstOrders = true; S.produtos = []; S.pedidos = []; S.resgates = []; S.brindes = []; S.avals = [];
@@ -197,7 +208,7 @@ function ligar(uid) {
     S.brindes = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (Number(a.pontos) || 0) - (Number(b.pontos) || 0));
     refresh();
   }, falhaLeitura));
-  S.unsubs.push(onSnapshot(doc(db, "restaurants", uid), (s) => { if (s.exists()) { S.rest = s.data(); refresh(); } }, falhaLeitura));
+  S.unsubs.push(onSnapshot(doc(db, "restaurants", uid), (s) => { if (s.exists()) { S.rest = s.data(); verificaPausa(); refresh(); } }, falhaLeitura));
   S.unsubs.push(onSnapshot(collection(db, "restaurants", uid, "produtos"), (s) => {
     S.produtos = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     refresh();
@@ -210,7 +221,7 @@ function ligar(uid) {
       if (chegou) alertaNovo();
     }
     S.firstOrders = false;
-    alarme(); manterTela();
+    alarme(); manterTela(); verificaPausa();
     refresh();
   }, falhaLeitura));
 }
@@ -343,6 +354,7 @@ function viewPedidos() {
   ${cardsResgates()}
   ${avisosCard()}
   ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
+  ${r.pausado && r.aberto ? `<div class="card sand"><div class="col"><b>⏸ Pausa automática ligada</b><span>Você tem ${emAndamento()} pedidos em andamento (limite ${Number(r.limitePedidos) || 0}). Os clientes veem "muito movimentada" e não conseguem pedir. Volta sozinho quando você despachar alguns.</span></div><button class="btn line block" style="margin-top:10px" data-act="sobrepor">Continuar recebendo mesmo assim</button></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
   <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
   ${lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
@@ -381,6 +393,7 @@ function viewCardapio() {
   return `<div class="title">cardápio</div><p class="sub">Acabou um item? Toque no botão ao lado dele e ele some do app do cliente.</p>
   ${cats.map((c) => `<div class="cat">${esc(c)}</div>${(grupos[normC(c)] || []).sort((a, b) => String(a.nome).localeCompare(String(b.nome), "pt-BR")).map(cardProduto).join("")}`).join("")}
   ${S.produtos.length ? "" : `<div class="empty">Seu cardápio está vazio.<br>Adicione o primeiro item.</div>`}
+  ${S.produtos.some((p) => p.disponivel === false) ? `<button class="btn line block" style="margin-top:12px" data-act="liberar-todos">✅ Liberar todos os esgotados</button>` : ""}
   <button class="btn dashed" data-act="novo-item">+ Adicionar item</button>
   <button class="btn dashed" data-act="novo-combo">🔥 Criar combo em promoção</button>`;
 }
@@ -609,6 +622,8 @@ function viewAjustes() {
     <label>Endereço do restaurante</label><input class="inp" name="endereco" maxlength="120" value="${esc(r.endereco)}">
     <label>Taxa de entrega (R$) — quem entrega é a sua loja</label><input class="inp" name="taxa" inputmode="decimal" value="${(Number(r.taxaEntrega) || 0).toFixed(2).replace(".", ",")}">
     <label>Tempo de preparo e entrega</label><input class="inp" name="tempo" maxlength="20" placeholder="Ex.: 30-40 min" value="${esc(r.tempoPreparo)}">
+    <label>Pausa automática: limite de pedidos em andamento</label><input class="inp" name="limite" inputmode="numeric" maxlength="2" placeholder="Ex.: 8 (deixe vazio para não usar)" value="${Number(r.limitePedidos) > 0 ? Number(r.limitePedidos) : ""}">
+    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Quando os pedidos novos + em preparo chegarem nesse número, o app para de receber pedidos sozinho e volta quando a cozinha aliviar.</p>
     <label>Horário de funcionamento</label><input class="inp" name="horario" maxlength="60" placeholder="Ex.: Abre seg a dom, das 18h às 23h" value="${esc(r.horario)}">
     <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Aparece para o cliente só quando a sua loja está fechada. Escreva do jeito que quiser.</p>
     <button class="btn coral block" style="margin-top:18px" type="submit">Salvar ajustes</button>
@@ -659,6 +674,16 @@ const ações = {
         try { await updateDoc(doc(db, "indicacoes", ped.clienteId), { entregue: true }); } catch (e2) { console.error(e2); }
       }
     } catch (e) { t.disabled = false; toast("Não consegui atualizar o pedido."); }
+  },
+  sobrepor: async () => {
+    S.sobrepoe = true;
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { pausado: false }); toast("Voltou a receber pedidos."); } catch (e) { S.sobrepoe = false; toast("Não consegui salvar."); }
+  },
+  "liberar-todos": async () => {
+    const off = S.produtos.filter((p) => p.disponivel === false); if (!off.length) return;
+    if (!confirm(`Liberar ${off.length} item(ns) esgotado(s) de volta no cardápio?`)) return;
+    try { const b = writeBatch(db); off.forEach((p) => b.update(doc(db, "restaurants", S.user.uid, "produtos", p.id), { disponivel: true })); await b.commit(); toast("Todos os itens foram liberados."); }
+    catch (e) { toast("Não consegui salvar."); }
   },
   disp: async (t) => {
     const p = S.produtos.find((x) => x.id === t.dataset.id); if (!p) return;
@@ -822,7 +847,7 @@ document.addEventListener("submit", async (e) => {
   } else if (f.id === "f-ajustes") {
     trava(true);
     try {
-      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim() });
+      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim(), limitePedidos: Math.max(0, Math.min(99, parseInt(d.limite, 10) || 0)) });
       toast("Ajustes salvos.");
     } catch (er) { toast("Não consegui salvar."); }
     trava(false);
