@@ -284,7 +284,7 @@ function refresh(tudo) {
   document.getElementById("nav").innerHTML = viewNav();
   const c = document.getElementById("content");
   // Na tela de ajustes não redesenha sozinho, para não apagar o que você está digitando.
-  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : S.tab === "avaliacoes" ? viewAvaliacoes() : viewAjustes(); if (S.tab === "ajustes") { pintaCats(); pintaPontos(); }
+  if (tudo || S.tab !== "ajustes") c.innerHTML = S.tab === "pedidos" ? viewPedidos() : S.tab === "cardapio" ? viewCardapio() : S.tab === "avaliacoes" ? viewAvaliacoes() : viewAjustes(); if (S.tab === "ajustes") { pintaCats(); pintaBairros(); pintaPontos(); }
 }
 
 function viewHeader() {
@@ -392,7 +392,7 @@ function cardPedido(p) {
   else if (p.status === "saiu") acoes = `<div class="acts"><button class="btn coral" data-act="status" data-id="${esc(p.id)}" data-to="entregue">Marcar como entregue</button></div>`;
   return `<div class="card ${p.status === "novo" ? "new" : ""}">
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
-    <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}</span></div>
+    <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}${p.bairro ? " · bairro " + esc(p.bairro) : ""}</span></div>
     <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     ${ehPix(p)
       ? `<div class="itens">Pagamento: <b style="color:#1D7A44">Pix já pago ao Fominhass ✓</b><br><b>Não cobre nada do cliente.</b> O Fominhass repassa o valor para você.</div>
@@ -532,6 +532,20 @@ async function salvaCats(lista) {
   try { await updateDoc(doc(db, "restaurants", S.user.uid), { categorias: lista }); S.rest.categorias = lista; pintaCats(); return true; }
   catch (er) { toast("Não consegui salvar as categorias."); return false; }
 }
+// --- frete por bairro ---
+const bairrosAtuais = () => (Array.isArray(S.rest && S.rest.fretePorBairro) ? S.rest.fretePorBairro.map((x) => ({ b: String(x.b), v: Number(x.v) || 0 })) : []);
+function pintaBairros() {
+  const box = document.getElementById("bairros-box"); if (!box) return;
+  const l = bairrosAtuais();
+  box.innerHTML = l.map((x, i) => `<div class="card" style="padding:8px 10px;margin-bottom:6px"><div class="row" style="justify-content:space-between;align-items:center;gap:6px">
+    <b style="flex:1;min-width:0">${esc(x.b)}</b><span>${x.v ? money(x.v) : "Grátis"}</span>
+    <button type="button" class="btn line sm" data-act="bairro-ed" data-i="${i}" aria-label="Mudar valor">✎</button>
+    <button type="button" class="btn line sm" data-act="bairro-del" data-i="${i}" aria-label="Remover" style="color:var(--coral-d)">✕</button></div></div>`).join("");
+}
+async function salvaBairros(lista) {
+  try { await updateDoc(doc(db, "restaurants", S.user.uid), { fretePorBairro: lista }); S.rest.fretePorBairro = lista; pintaBairros(); return true; }
+  catch (er) { toast("Não consegui salvar os bairros."); return false; }
+}
 // --- capa da loja ---
 const capaHtml = (s) => fotoOk(s) ? `<img src="${esc(s)}" alt="" style="width:100%;height:100%;object-fit:cover;display:block">` : `<span style="color:var(--muted);font-size:13px">Sem capa</span>`;
 function previewCapa() {
@@ -644,11 +658,21 @@ function viewAjustes() {
     <input class="inp" id="cat-novo" maxlength="30" placeholder="Nova categoria. Ex.: Pizzas" style="flex:1">
     <button type="button" class="btn coral sm" data-act="cat-add">Adicionar</button>
   </div>
+  <label>Frete por bairro — quem entrega é a sua loja</label>
+  <p class="sub" style="margin:0 0 8px;font-size:12px;line-height:1.4">Cadastre os bairros que a sua loja atende, com o valor do frete de cada um (0 = grátis). O cliente escolhe o bairro na sacola. Se você não cadastrar nenhum, vale a taxa padrão para todos.</p>
+  <div id="bairros-box"></div>
+  <div class="row" style="gap:8px;margin-bottom:6px">
+    <input class="inp" id="bairro-nome" maxlength="40" placeholder="Bairro. Ex.: Centro" style="flex:2">
+    <input class="inp" id="bairro-valor" inputmode="decimal" maxlength="7" placeholder="R$ 5,00" style="flex:1">
+    <button type="button" class="btn coral sm" data-act="bairro-add">Adicionar</button>
+  </div>
+  <button type="button" class="btn line block" data-act="loc-loja" style="margin-bottom:4px">📍 Usar a localização da loja</button>
+  <div id="loc-msg" class="sub" style="font-size:12px;margin-bottom:10px">${Number.isFinite(Number(r.lat)) && r.lat !== "" && r.lat != null ? "✓ Localização da loja salva" : "Opcional: ajuda o cliente a achar sua loja em “Perto de mim”."}</div>
   <form id="f-ajustes">
     <label>Nome do restaurante</label><input class="inp" name="nome" required maxlength="60" value="${esc(r.nome)}">
     <label>WhatsApp / telefone</label><input class="inp" name="telefone" type="tel" inputmode="tel" maxlength="20" value="${esc(r.telefone)}">
     <label>Endereço do restaurante</label><input class="inp" name="endereco" maxlength="120" value="${esc(r.endereco)}">
-    <label>Taxa de entrega (R$) — quem entrega é a sua loja</label><input class="inp" name="taxa" inputmode="decimal" value="${(Number(r.taxaEntrega) || 0).toFixed(2).replace(".", ",")}">
+    <label>Taxa de entrega padrão (R$) — vale só se você não cadastrar bairros</label><input class="inp" name="taxa" inputmode="decimal" value="${(Number(r.taxaEntrega) || 0).toFixed(2).replace(".", ",")}">
     <label>Tempo de preparo e entrega</label><input class="inp" name="tempo" maxlength="20" placeholder="Ex.: 30-40 min" value="${esc(r.tempoPreparo)}">
     <label>Pausa automática: limite de pedidos em andamento</label><input class="inp" name="limite" inputmode="numeric" maxlength="2" placeholder="Ex.: 8 (deixe vazio para não usar)" value="${Number(r.limitePedidos) > 0 ? Number(r.limitePedidos) : ""}">
     <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Quando os pedidos novos + em preparo chegarem nesse número, o app para de receber pedidos sozinho e volta quando a cozinha aliviar.</p>
@@ -789,6 +813,36 @@ const ações = {
   "tirar-capa": async () => {
     try { await updateDoc(doc(db, "restaurants", S.user.uid), { capa: "" }); S.rest.capa = ""; previewCapa(); toast("Capa removida."); }
     catch (er) { toast("Não consegui remover."); }
+  },
+  "bairro-add": async () => {
+    const n = document.getElementById("bairro-nome"), v = document.getElementById("bairro-valor");
+    const nome = n ? n.value.trim() : ""; if (!nome) { toast("Escreva o nome do bairro."); return; }
+    const val = Math.round(num(v ? v.value : 0) * 100) / 100; if (val < 0 || val > 200) { toast("Valor do frete inválido."); return; }
+    const lista = bairrosAtuais();
+    if (lista.length >= 40) { toast("No máximo 40 bairros."); return; }
+    if (lista.some((x) => normC(x.b) === normC(nome))) { toast("Esse bairro já está na lista."); return; }
+    lista.push({ b: nome, v: val });
+    if (await salvaBairros(lista)) { if (n) n.value = ""; if (v) v.value = ""; }
+  },
+  "bairro-ed": async (t) => {
+    const i = +t.dataset.i, lista = bairrosAtuais(); if (!lista[i]) return;
+    const r = prompt(`Frete para ${lista[i].b} (R$, 0 = grátis):`, String(lista[i].v).replace(".", ",")); if (r === null) return;
+    const val = Math.round(num(r) * 100) / 100; if (val < 0 || val > 200) { toast("Valor do frete inválido."); return; }
+    lista[i].v = val; await salvaBairros(lista);
+  },
+  "bairro-del": async (t) => {
+    const i = +t.dataset.i, lista = bairrosAtuais(); if (!lista[i]) return;
+    if (!confirm(`Remover o bairro "${lista[i].b}"? Os clientes de lá não poderão mais pedir.`)) return;
+    lista.splice(i, 1); await salvaBairros(lista);
+  },
+  "loc-loja": () => {
+    const m = document.getElementById("loc-msg");
+    if (!navigator.geolocation) { if (m) m.textContent = "Este aparelho não consegue pegar a localização."; return; }
+    if (m) m.textContent = "Pegando a localização…";
+    navigator.geolocation.getCurrentPosition(async (pos) => {
+      try { await updateDoc(doc(db, "restaurants", S.user.uid), { lat: pos.coords.latitude, lng: pos.coords.longitude }); S.rest.lat = pos.coords.latitude; S.rest.lng = pos.coords.longitude; if (m) m.textContent = "✓ Localização da loja salva"; }
+      catch (er) { if (m) m.textContent = "Não consegui salvar a localização."; }
+    }, () => { if (m) m.textContent = "Não consegui pegar a localização. Libere o acesso no navegador."; }, { enableHighAccuracy: true, timeout: 15000 });
   },
   "cat-add": async () => {
     const el = document.getElementById("cat-novo"); const nome = el ? el.value.trim() : "";
