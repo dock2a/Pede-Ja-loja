@@ -55,6 +55,13 @@ const ICON = {
 const STATUS = {
   novo: ["Novo", "coral"], preparo: ["Em preparo", "warn"], pronto: ["Pronto", "ok"],
   saiu: ["Saiu para entrega", "navy"], entregue: ["Entregue", "ok"], recusado: ["Recusado", ""],
+  "aguardando-pix": ["Aguardando Pix", ""],
+};
+const ehPix = (p) => p.pagamento === "Pix Fominhass";
+// valor que o Fominhass repassa à loja nos pedidos pagos por Pix no app
+const repasseDe = (p) => {
+  const itens = Number(p.subtotal) || 0, pct = p.comissaoPct ?? taxaPct();
+  return Math.round((itens - Math.round(itens * pct) / 100 + (Number(p.taxaEntrega) || 0) - (p.cupom ? Number(p.cupom.loja) || 0 : 0)) * 100) / 100;
 };
 const ABERTOS = ["novo", "preparo", "pronto", "saiu"];
 
@@ -214,10 +221,15 @@ function ligar(uid) {
     refresh();
   }, falhaLeitura));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("restaurantId", "==", uid)), (s) => {
-    S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
+    S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status !== "aguardando-pix").sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
     if (!S.firstOrders) {
       let chegou = false;
-      s.docChanges().forEach((c) => { if (c.type === "added" && c.doc.data().status === "novo") chegou = true; });
+      s.docChanges().forEach((c) => {
+        const x = c.doc.data();
+        if (c.type === "added" && x.status === "novo") chegou = true;
+        // pedido pago por Pix: aparece quando o Fominhass confirma o pagamento
+        if (c.type === "modified" && x.status === "novo" && x.pixConfirmadoEm && !(S.pixAvisados || (S.pixAvisados = new Set())).has(c.doc.id)) { S.pixAvisados.add(c.doc.id); chegou = true; }
+      });
       if (chegou) alertaNovo();
     }
     S.firstOrders = false;
@@ -349,6 +361,12 @@ function viewPedidos() {
   const agora = S.pedidos.filter((p) => ABERTOS.includes(p.status));
   const feitos = S.pedidos.filter((p) => !ABERTOS.includes(p.status)).slice(0, 30);
   const lista = S.sub === "agora" ? agora : feitos;
+  const pixPagos = S.pedidos.filter((p) => ehPix(p) && p.pixConfirmadoEm && p.status === "entregue");
+  const pend = pixPagos.filter((p) => !p.repasseEm), pagos = pixPagos.filter((p) => p.repasseEm);
+  const soma = (a) => a.reduce((t, p) => t + repasseDe(p), 0);
+  const repasses = `<div class="card"><div class="row"><div class="col"><b>A receber do Fominhass</b><span>${pend.length} pedido(s) pagos por Pix já entregues</span></div><b style="font-size:20px">${money(soma(pend))}</b></div>
+    <p class="sub" style="margin:8px 0 0;font-size:12px;line-height:1.4">O Fominhass faz o Pix para a chave cadastrada em Ajustes. Já recebido: ${money(soma(pagos))}.</p>${S.rest && S.rest.chavePix ? "" : `<p class="sub" style="margin:8px 0 0;font-size:13px;color:var(--coral-d);font-weight:600">Cadastre a sua chave Pix em Ajustes para receber os repasses.</p>`}</div>
+    ${[...pend, ...pagos].slice(0, 40).map((p) => `<div class="card"><div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${p.repasseEm ? "ok" : "coral"}">${p.repasseEm ? "Pago" : "Pendente"}</span></div><div class="row" style="margin-top:6px"><span class="itens" style="margin:0">${esc(p.clienteNome || "")} · ${ago(millis(p.createdAt))}</span><b>${money(repasseDe(p))}</b></div></div>`).join("")}`;
   return `
   <div class="title">pedidos</div>
   ${cardsResgates()}
@@ -356,8 +374,8 @@ function viewPedidos() {
   ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   ${r.pausado && r.aberto ? `<div class="card sand"><div class="col"><b>⏸ Pausa automática ligada</b><span>Você tem ${emAndamento()} pedidos em andamento (limite ${Number(r.limitePedidos) || 0}). Os clientes veem "muito movimentada" e não conseguem pedir. Volta sozinho quando você despachar alguns.</span></div><button class="btn line block" style="margin-top:10px" data-act="sobrepor">Continuar recebendo mesmo assim</button></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
-  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button></div>
-  ${lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
+  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button><button class="chip ${S.sub === "repasses" ? "on" : ""}" data-act="sub" data-sub="repasses">Repasses</button></div>
+  ${S.sub === "repasses" ? repasses : lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
 }
 function cardPedido(p) {
   const [nome, cor] = STATUS[p.status] || [p.status, ""];
@@ -376,13 +394,23 @@ function cardPedido(p) {
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}</span></div>
     <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
-    <div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
+    ${ehPix(p)
+      ? `<div class="itens">Pagamento: <b style="color:#1D7A44">Pix já pago ao Fominhass ✓</b><br><b>Não cobre nada do cliente.</b> O Fominhass repassa o valor para você.</div>
+    <div class="calc">
+      <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
+      <div class="r m"><span>Comissão do Fominhass (${pct}%)</span><span>− ${money(comissao)}</span></div>
+      <div class="r m"><span>Entrega</span><span>+ ${money(entrega)}</span></div>
+      ${p.cupom ? `<div class="r m"><span>Cupom (sua parte)</span><span>− ${money(Number(p.cupom.loja) || 0)}</span></div>` : ""}
+      <div class="r t"><span>O Fominhass repassa</span><span>${money(repasseDe(p))}</span></div>
+      ${p.status === "entregue" ? `<div class="r m"><span>Repasse</span><span>${p.repasseEm ? "✓ Pago" : "Pendente"}</span></div>` : ""}
+    </div>`
+      : `<div class="itens">Pagamento: <b style="color:var(--navy)">${esc(p.pagamento || "—")}</b></div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
       <div class="r m"><span>Comissão do Fominhass (${pct}%)</span><span>− ${money(comissao)}</span></div>
       <div class="r m"><span>Entrega (fica com você)</span><span>+ ${money(entrega)}</span></div>
       <div class="r t"><span>Você recebe</span><span>${money(recebe)}</span></div>
-    </div>${acoes}</div>`;
+    </div>`}${acoes}</div>`;
 }
 
 // --- cardápio ---
@@ -624,6 +652,8 @@ function viewAjustes() {
     <label>Tempo de preparo e entrega</label><input class="inp" name="tempo" maxlength="20" placeholder="Ex.: 30-40 min" value="${esc(r.tempoPreparo)}">
     <label>Pausa automática: limite de pedidos em andamento</label><input class="inp" name="limite" inputmode="numeric" maxlength="2" placeholder="Ex.: 8 (deixe vazio para não usar)" value="${Number(r.limitePedidos) > 0 ? Number(r.limitePedidos) : ""}">
     <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Quando os pedidos novos + em preparo chegarem nesse número, o app para de receber pedidos sozinho e volta quando a cozinha aliviar.</p>
+    <label>Sua chave Pix (para receber os repasses do Fominhass)</label><input class="inp" name="chavePix" maxlength="80" placeholder="CPF, CNPJ, e-mail, telefone ou chave aleatória" value="${esc(r.chavePix)}">
+    <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Quando o cliente paga por Pix pelo app, o dinheiro entra no Fominhass. Depois de entregue, o Fominhass repassa o valor (menos a comissão) para essa chave.</p>
     <label>Horário de funcionamento</label><input class="inp" name="horario" maxlength="60" placeholder="Ex.: Abre seg a dom, das 18h às 23h" value="${esc(r.horario)}">
     <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Aparece para o cliente só quando a sua loja está fechada. Escreva do jeito que quiser.</p>
     <button class="btn coral block" style="margin-top:18px" type="submit">Salvar ajustes</button>
@@ -847,7 +877,7 @@ document.addEventListener("submit", async (e) => {
   } else if (f.id === "f-ajustes") {
     trava(true);
     try {
-      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim(), limitePedidos: Math.max(0, Math.min(99, parseInt(d.limite, 10) || 0)) });
+      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim(), chavePix: (d.chavePix || "").trim(), limitePedidos: Math.max(0, Math.min(99, parseInt(d.limite, 10) || 0)) });
       toast("Ajustes salvos.");
     } catch (er) { toast("Não consegui salvar."); }
     trava(false);
