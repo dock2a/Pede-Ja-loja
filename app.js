@@ -64,6 +64,10 @@ const repasseDe = (p) => {
   return Math.round((itens - Math.round(itens * pct) / 100 + (Number(p.taxaEntrega) || 0) - (p.cupom ? Number(p.cupom.loja) || 0 : 0)) * 100) / 100;
 };
 const ABERTOS = ["novo", "preparo", "pronto", "saiu"];
+// Pedido agendado: fica guardado em "Agendados" e só toca o alarme perto da hora
+const antecAg = () => Math.max(10, Math.min(120, Number(S.rest && S.rest.antecedenciaAgenda) || 40));
+const futuro = (p) => p.status === "novo" && Number(p.agendadoPara) > 0 && Date.now() < Number(p.agendadoPara) - antecAg() * 60000;
+const quandoTxt = (ms) => { const d = new Date(ms), h = new Date(); h.setHours(0, 0, 0, 0); const x = new Date(ms); x.setHours(0, 0, 0, 0); const diff = Math.round((x - h) / 86400000); return (diff === 0 ? "hoje" : diff === 1 ? "amanhã" : d.toLocaleDateString("pt-BR")) + " às " + String(d.getHours()).padStart(2, "0") + ":" + String(d.getMinutes()).padStart(2, "0"); };
 
 // ---------- estado ----------
 const S = {
@@ -146,7 +150,7 @@ function toast(msg, coral) {
 let alarmeTimer = null, somAlarme = null;
 function paraSom() { try { if (somAlarme) { somAlarme.pause(); somAlarme.currentTime = 0; } } catch (e) {} }
 function alarme() {
-  const n = S.pedidos.filter((p) => p.status === "novo").length;
+  const n = S.pedidos.filter((p) => p.status === "novo" && !futuro(p)).length;
   document.title = n ? `(${n}) Pedido novo! · Fominhass` : "Fominhass Parceiros";
   if (n && !alarmeTimer) {
     try {
@@ -155,7 +159,7 @@ function alarme() {
     } catch (e) {}
     setTimeout(() => { if (alarmeTimer && (!somAlarme || somAlarme.paused)) bip(); }, 700);
     alarmeTimer = setInterval(() => {
-      if (!S.pedidos.some((p) => p.status === "novo")) return alarme();
+      if (!S.pedidos.some((p) => p.status === "novo" && !futuro(p))) return alarme();
       try { navigator.vibrate && navigator.vibrate([250, 120, 250, 120, 400]); } catch (e) {}
       if (!somAlarme || somAlarme.paused) { try { somAlarme.play().catch(() => bip()); } catch (e) { bip(); } }
     }, 7000);
@@ -190,7 +194,7 @@ function alertaNovo() {
 // ---------- Firebase: dados ----------
 function desligar() { S.unsubs.forEach((u) => { try { u(); } catch (e) {} }); S.unsubs = []; if (alarmeTimer) { clearInterval(alarmeTimer); alarmeTimer = null; } paraSom(); document.title = "Fominhass Parceiros"; }
 // pausa automática: cozinha cheia
-const emAndamento = () => S.pedidos.filter((p) => p.status === "novo" || p.status === "preparo").length;
+const emAndamento = () => S.pedidos.filter((p) => (p.status === "novo" && !futuro(p)) || p.status === "preparo").length;
 function verificaPausa() {
   const r = S.rest; if (!r || r.status !== "ativo" || S.pausando) return;
   const lim = Number(r.limitePedidos) || 0, n = emAndamento();
@@ -237,6 +241,15 @@ function ligar(uid) {
     refresh();
   }, falhaLeitura));
 }
+// A cada 20 s vê se algum pedido agendado chegou na hora de avisar a cozinha
+setInterval(() => {
+  if (!S.user || !S.pedidos) return;
+  const av = S.agAvisados || (S.agAvisados = new Set());
+  let chegou = false;
+  S.pedidos.forEach((p) => { if (p.status === "novo" && Number(p.agendadoPara) > 0 && !futuro(p) && !av.has(p.id)) { av.add(p.id); if (Date.now() - (Number(p.agendadoPara) - antecAg() * 60000) < 6 * 3600000) chegou = true; } });
+  if (chegou) alertaNovo();
+  alarme(); refresh();
+}, 20000);
 function falhaLeitura(e) {
   console.error(e);
   toast("Não consegui carregar os dados. Verifique a internet e as regras do Firebase.");
@@ -292,7 +305,7 @@ function viewHeader() {
   return `<div class="hdr">${LOGO}<div class="grow"><small>Painel do restaurante</small><b>${esc(S.rest.nome)}</b></div><span class="pill ${aberta ? "ok" : ""}">${aberta ? "Aberta" : "Fechada"}</span></div>`;
 }
 function viewNav() {
-  const novos = S.pedidos.filter((p) => p.status === "novo").length;
+  const novos = S.pedidos.filter((p) => p.status === "novo" && !futuro(p)).length;
   const b = (k, nome) => `<button data-act="tab" data-tab="${k}" class="${S.tab === k ? "on" : ""}">${ICON[k]}${nome}${k === "pedidos" && novos ? `<span class="badge">${novos}</span>` : ""}</button>`;
   return `<nav class="nav">${b("pedidos", "Pedidos")}${b("cardapio", "Cardápio")}${b("avaliacoes", "Avaliações")}${b("ajustes", "Ajustes")}</nav>`;
 }
@@ -358,9 +371,10 @@ function cardsResgates() {
 // --- pedidos ---
 function viewPedidos() {
   const r = S.rest;
-  const agora = S.pedidos.filter((p) => ABERTOS.includes(p.status));
+  const agendados = S.pedidos.filter(futuro).sort((a, b) => Number(a.agendadoPara) - Number(b.agendadoPara));
+  const agora = S.pedidos.filter((p) => ABERTOS.includes(p.status) && !futuro(p));
   const feitos = S.pedidos.filter((p) => !ABERTOS.includes(p.status)).slice(0, 30);
-  const lista = S.sub === "agora" ? agora : feitos;
+  const lista = S.sub === "agora" ? agora : S.sub === "agendados" ? agendados : feitos;
   const pixPagos = S.pedidos.filter((p) => ehPix(p) && p.pixConfirmadoEm && p.status === "entregue");
   const pend = pixPagos.filter((p) => !p.repasseEm), pagos = pixPagos.filter((p) => p.repasseEm);
   const soma = (a) => a.reduce((t, p) => t + repasseDe(p), 0);
@@ -374,8 +388,8 @@ function viewPedidos() {
   ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   ${r.pausado && r.aberto ? `<div class="card sand"><div class="col"><b>⏸ Pausa automática ligada</b><span>Você tem ${emAndamento()} pedidos em andamento (limite ${Number(r.limitePedidos) || 0}). Os clientes veem "muito movimentada" e não conseguem pedir. Volta sozinho quando você despachar alguns.</span></div><button class="btn line block" style="margin-top:10px" data-act="sobrepor">Continuar recebendo mesmo assim</button></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
-  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button><button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button><button class="chip ${S.sub === "repasses" ? "on" : ""}" data-act="sub" data-sub="repasses">Repasses</button></div>
-  ${S.sub === "repasses" ? repasses : lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : "Nada por aqui ainda."}</div>`}`;
+  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button>${r.agendamento === true || agendados.length ? `<button class="chip ${S.sub === "agendados" ? "on" : ""}" data-act="sub" data-sub="agendados">📅 Agendados (${agendados.length})</button>` : ""}<button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button><button class="chip ${S.sub === "repasses" ? "on" : ""}" data-act="sub" data-sub="repasses">Repasses</button></div>
+  ${S.sub === "repasses" ? repasses : lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : S.sub === "agendados" ? "Nenhum pedido agendado.<br>Eles aparecem aqui e tocam o alarme perto da hora." : "Nada por aqui ainda."}</div>`}`;
 }
 function cardPedido(p) {
   const [nome, cor] = STATUS[p.status] || [p.status, ""];
@@ -386,12 +400,15 @@ function cardPedido(p) {
   const recebe = itens - comissao + entrega;
   const lista = (p.itens || []).map((i) => `${esc(i.qtd)}x ${esc(i.nome)}`).join("<br>");
   let acoes = "";
-  if (p.status === "novo") acoes = `<div class="acts"><button class="btn line" data-act="status" data-id="${esc(p.id)}" data-to="recusado">Recusar</button><button class="btn coral" data-act="status" data-id="${esc(p.id)}" data-to="preparo">Aceitar pedido</button></div>`;
+  const fut = futuro(p);
+  if (fut) acoes = `<div class="acts"><button class="btn line" data-act="status" data-id="${esc(p.id)}" data-to="recusado">Recusar</button></div>`;
+  else if (p.status === "novo") acoes = `<div class="acts"><button class="btn line" data-act="status" data-id="${esc(p.id)}" data-to="recusado">Recusar</button><button class="btn coral" data-act="status" data-id="${esc(p.id)}" data-to="preparo">Aceitar pedido</button></div>`;
   else if (p.status === "preparo") acoes = `<div class="acts"><button class="btn" data-act="status" data-id="${esc(p.id)}" data-to="pronto">Marcar como pronto</button></div>`;
   else if (p.status === "pronto") acoes = `<div class="acts"><button class="btn" data-act="status" data-id="${esc(p.id)}" data-to="saiu">Saiu para entrega</button></div>`;
   else if (p.status === "saiu") acoes = `<div class="acts"><button class="btn coral" data-act="status" data-id="${esc(p.id)}" data-to="entregue">Marcar como entregue</button></div>`;
-  return `<div class="card ${p.status === "novo" ? "new" : ""}">
+  return `<div class="card ${p.status === "novo" && !fut ? "new" : ""}">
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
+    ${p.agendadoPara && ["novo", "preparo"].includes(p.status) ? `<div class="itens" style="margin:6px 0 0"><b style="color:var(--coral-d)">📅 Agendado para ${esc(quandoTxt(Number(p.agendadoPara)))}</b>${fut ? `<br>O alarme toca ${antecAg()} min antes.` : `<br>Prepare para a hora marcada.`}</div>` : ""}
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}${p.bairro ? " · bairro " + esc(p.bairro) : ""}</span></div>
     <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     ${ehPix(p)
@@ -616,6 +633,14 @@ function abrirItem(p) {
 function closeSheet() { const r = document.getElementById("sheet-root"); if (r) r.innerHTML = ""; S.editando = null; }
 
 // --- ajustes ---
+const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
+function horariosHtml(r) {
+  const h = Array.isArray(r.horarios) && r.horarios.length === 7 ? r.horarios : [];
+  return [1, 2, 3, 4, 5, 6, 0].map((d) => { const x = h[d] || {}; return `<div class="card" style="padding:8px 12px;margin-bottom:6px">
+    <label style="display:flex;align-items:center;gap:8px;margin:0 0 6px;font-weight:600"><input type="checkbox" class="hor-on" data-d="${d}" ${x.on ? "checked" : ""}>${DIAS[d]}</label>
+    <div class="row" style="align-items:center;gap:8px"><input class="inp hor-de" data-d="${d}" type="time" value="${esc(x.de || "18:00")}" style="flex:1;min-width:0;padding-left:10px;padding-right:6px"><span>às</span><input class="inp hor-ate" data-d="${d}" type="time" value="${esc(x.ate || "23:00")}" style="flex:1;min-width:0;padding-left:10px;padding-right:6px"></div></div>`; }).join("");
+}
+const horariosLidos = () => Array.from({ length: 7 }, (_, d) => ({ on: !!document.querySelector(`.hor-on[data-d="${d}"]`)?.checked, de: document.querySelector(`.hor-de[data-d="${d}"]`)?.value || "18:00", ate: document.querySelector(`.hor-ate[data-d="${d}"]`)?.value || "23:00" }));
 function viewAjustes() {
   const r = S.rest;
   return `<div class="title">ajustes</div>
@@ -628,6 +653,17 @@ function viewAjustes() {
       <button type="button" id="logo-rm" class="link" data-act="tirar-logo" style="${fotoOk(r.logo) ? "" : "display:none"}">Remover logo</button>
     </div>
   </div>
+  <label>Pedidos agendados</label>
+  <div class="card" style="margin-bottom:6px">
+    <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
+      <div class="col"><b>Aceitar pedidos agendados</b><span>O cliente escolhe o dia e a hora. O alarme toca perto da hora.</span></div>
+      <button type="button" id="ag-btn" class="btn sm ${r.agendamento === true ? "coral" : "line"}" data-act="agenda-toggle">${r.agendamento === true ? "Ligado" : "Desligado"}</button>
+    </div>
+  </div>
+  <label>Horário de funcionamento por dia (usado nos pedidos agendados)</label>
+  <p class="sub" style="margin:0 0 8px;font-size:12px;line-height:1.4">O cliente só consegue agendar dentro destes horários. Marque os dias em que a loja abre. Se fechar depois da meia-noite, é só colocar a hora (ex.: 18:00 às 01:00).</p>
+  <div id="hor-box">${horariosHtml(r)}</div>
+  <div class="row" style="gap:8px;margin:6px 0 10px"><button type="button" class="btn line sm" style="flex:1" data-act="hor-copiar">Copiar a segunda para todos</button><button type="button" class="btn coral sm" style="flex:1" data-act="hor-salvar">Salvar horários</button></div>
   <label>Frete</label>
   <div class="card" style="margin-bottom:6px">
     <div class="row" style="justify-content:space-between;align-items:center;gap:10px">
@@ -673,6 +709,7 @@ function viewAjustes() {
     <label>WhatsApp / telefone</label><input class="inp" name="telefone" type="tel" inputmode="tel" maxlength="20" value="${esc(r.telefone)}">
     <label>Endereço do restaurante</label><input class="inp" name="endereco" maxlength="120" value="${esc(r.endereco)}">
     <label>Taxa de entrega padrão (R$) — vale só se você não cadastrar bairros</label><input class="inp" name="taxa" inputmode="decimal" value="${(Number(r.taxaEntrega) || 0).toFixed(2).replace(".", ",")}">
+    <label>Pedido agendado: avisar a cozinha quantos minutos antes</label><input class="inp" name="antec" inputmode="numeric" maxlength="3" placeholder="Ex.: 40" value="${antecAg()}">
     <label>Tempo de preparo e entrega</label><input class="inp" name="tempo" maxlength="20" placeholder="Ex.: 30-40 min" value="${esc(r.tempoPreparo)}">
     <label>Pausa automática: limite de pedidos em andamento</label><input class="inp" name="limite" inputmode="numeric" maxlength="2" placeholder="Ex.: 8 (deixe vazio para não usar)" value="${Number(r.limitePedidos) > 0 ? Number(r.limitePedidos) : ""}">
     <p class="sub" style="margin-top:6px;font-size:12px;line-height:1.4">Quando os pedidos novos + em preparo chegarem nesse número, o app para de receber pedidos sozinho e volta quando a cozinha aliviar.</p>
@@ -745,6 +782,28 @@ const ações = {
     try { await updateDoc(doc(db, "restaurants", S.user.uid, "produtos", p.id), { disponivel: novo }); } catch (e) { toast("Não consegui salvar."); }
   },
   "tirar-foto": () => { S.foto = ""; previewFoto(); },
+  "hor-copiar": () => {
+    const on = document.querySelector('.hor-on[data-d="1"]'), de = document.querySelector('.hor-de[data-d="1"]'), ate = document.querySelector('.hor-ate[data-d="1"]');
+    [0, 2, 3, 4, 5, 6].forEach((d) => { document.querySelector(`.hor-on[data-d="${d}"]`).checked = on.checked; document.querySelector(`.hor-de[data-d="${d}"]`).value = de.value; document.querySelector(`.hor-ate[data-d="${d}"]`).value = ate.value; });
+    toast("Copiado. Toque em Salvar horários.");
+  },
+  "hor-salvar": async () => {
+    const h = horariosLidos();
+    if (h.some((x) => x.on && (!x.de || !x.ate || x.de === x.ate))) { toast("Confira os horários: início e fim precisam ser diferentes."); return; }
+    try { await updateDoc(doc(db, "restaurants", S.user.uid), { horarios: h }); S.rest.horarios = h; toast("Horários salvos."); }
+    catch (er) { toast("Não consegui salvar os horários."); }
+  },
+  "agenda-toggle": async () => {
+    const novo = !(S.rest && S.rest.agendamento === true);
+    if (novo && !(Array.isArray(S.rest.horarios) && S.rest.horarios.some((x) => x && x.on))) { toast("Primeiro salve o horário de funcionamento por dia."); return; }
+    try {
+      await updateDoc(doc(db, "restaurants", S.user.uid), { agendamento: novo });
+      S.rest.agendamento = novo;
+      const b = document.getElementById("ag-btn");
+      if (b) { b.textContent = novo ? "Ligado" : "Desligado"; b.className = "btn sm " + (novo ? "coral" : "line"); }
+      toast(novo ? "Pedidos agendados ligados." : "Pedidos agendados desligados.");
+    } catch (er) { toast("Não consegui salvar."); }
+  },
   "frete-gratis": async () => {
     const novo = !(S.rest && S.rest.freteGratis === true);
     try {
@@ -931,7 +990,7 @@ document.addEventListener("submit", async (e) => {
   } else if (f.id === "f-ajustes") {
     trava(true);
     try {
-      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim(), chavePix: (d.chavePix || "").trim(), limitePedidos: Math.max(0, Math.min(99, parseInt(d.limite, 10) || 0)) });
+      await updateDoc(doc(db, "restaurants", S.user.uid), { nome: d.nome.trim(), telefone: d.telefone.trim(), endereco: d.endereco.trim(), taxaEntrega: num(d.taxa), tempoPreparo: d.tempo.trim(), horario: (d.horario || "").trim(), chavePix: (d.chavePix || "").trim(), limitePedidos: Math.max(0, Math.min(99, parseInt(d.limite, 10) || 0)), antecedenciaAgenda: Math.max(10, Math.min(120, parseInt(d.antec, 10) || 40)) });
       toast("Ajustes salvos.");
     } catch (er) { toast("Não consegui salvar."); }
     trava(false);
