@@ -61,7 +61,7 @@ const ehPix = (p) => p.pagamento === "Pix Fominhass";
 // valor que o Fominhass repassa à loja nos pedidos pagos por Pix no app
 const repasseDe = (p) => {
   const itens = Number(p.subtotal) || 0, pct = p.comissaoPct ?? taxaPct();
-  return Math.round((itens - Math.round(itens * pct) / 100 + (Number(p.taxaEntrega) || 0) - (p.cupom ? Number(p.cupom.loja) || 0 : 0)) * 100) / 100;
+  return Math.round((itens - Math.round(itens * pct) / 100 + (Number(p.taxaEntrega) || 0) - (p.cupom ? Number(p.cupom.loja) || 0 : 0) - (p.retorno ? Number(p.retorno.loja) || 0 : 0)) * 100) / 100;
 };
 const ABERTOS = ["novo", "preparo", "pronto", "saiu"];
 // Pedido agendado: fica guardado em "Agendados" e só toca o alarme perto da hora
@@ -224,6 +224,7 @@ function ligar(uid) {
     S.produtos = s.docs.map((d) => ({ id: d.id, ...d.data() }));
     refresh();
   }, falhaLeitura));
+  S.unsubs.push(onSnapshot(query(collection(db, "retornos"), where("rid", "==", uid)), (s) => { S.retornos = s.docs.map((d) => ({ id: d.id, ...d.data() })); if (S.tab === "pedidos" && S.sub === "sumiram") refresh(true); }, () => {}));
   S.unsubs.push(onSnapshot(query(collection(db, "orders"), where("restaurantId", "==", uid)), (s) => {
     S.pedidos = s.docs.map((d) => ({ id: d.id, ...d.data() })).filter((p) => p.status !== "aguardando-pix").sort((a, b) => millis(b.createdAt) - millis(a.createdAt));
     if (!S.firstOrders) {
@@ -250,6 +251,11 @@ setInterval(() => {
   if (chegou) alertaNovo();
   alarme(); refresh();
 }, 20000);
+document.addEventListener("input", (e) => {
+  const k = e.target && e.target.dataset && e.target.dataset.rt; if (!k) return;
+  const c = rtCfg(); c[k] = (k === "valor" || k === "minimo") ? e.target.value : Number(e.target.value);
+});
+document.addEventListener("change", (e) => { if (e.target && e.target.dataset && e.target.dataset.rt === "dias") refresh(true); });
 function falhaLeitura(e) {
   console.error(e);
   toast("Não consegui carregar os dados. Verifique a internet e as regras do Firebase.");
@@ -375,6 +381,7 @@ function viewPedidos() {
   const agora = S.pedidos.filter((p) => ABERTOS.includes(p.status) && !futuro(p));
   const feitos = S.pedidos.filter((p) => !ABERTOS.includes(p.status)).slice(0, 30);
   const lista = S.sub === "agora" ? agora : S.sub === "agendados" ? agendados : feitos;
+  const nSumidos = clientesSumidos().length;
   const pixPagos = S.pedidos.filter((p) => ehPix(p) && p.pixConfirmadoEm && p.status === "entregue");
   const pend = pixPagos.filter((p) => !p.repasseEm), pagos = pixPagos.filter((p) => p.repasseEm);
   const soma = (a) => a.reduce((t, p) => t + repasseDe(p), 0);
@@ -388,8 +395,8 @@ function viewPedidos() {
   ${r.status === "suspenso" ? `<div class="card sand"><div class="col"><b>Loja suspensa pelo Fominhass</b><span>Os clientes não veem a sua loja no momento. Fale com o Fominhass para saber o motivo.</span></div></div>` : r.status !== "ativo" ? `<div class="card sand"><div class="col"><b>Aguardando aprovação do Fominhass</b><span>Você já pode montar o cardápio. Os clientes só veem a sua loja depois da aprovação.</span></div></div>` : ""}
   ${r.pausado && r.aberto ? `<div class="card sand"><div class="col"><b>⏸ Pausa automática ligada</b><span>Você tem ${emAndamento()} pedidos em andamento (limite ${Number(r.limitePedidos) || 0}). Os clientes veem "muito movimentada" e não conseguem pedir. Volta sozinho quando você despachar alguns.</span></div><button class="btn line block" style="margin-top:10px" data-act="sobrepor">Continuar recebendo mesmo assim</button></div>` : ""}
   <div class="card"><div class="row"><div class="col"><b>Loja aberta</b><span>${r.aberto ? "Recebendo pedidos" : "Fechada: clientes não conseguem pedir"}</span></div><button class="toggle ${r.aberto ? "on" : ""}" data-act="aberto" aria-label="Abrir ou fechar a loja"></button></div></div>
-  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button>${r.agendamento === true || agendados.length ? `<button class="chip ${S.sub === "agendados" ? "on" : ""}" data-act="sub" data-sub="agendados">📅 Agendados (${agendados.length})</button>` : ""}<button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button><button class="chip ${S.sub === "repasses" ? "on" : ""}" data-act="sub" data-sub="repasses">Repasses</button></div>
-  ${S.sub === "repasses" ? repasses : lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : S.sub === "agendados" ? "Nenhum pedido agendado.<br>Eles aparecem aqui e tocam o alarme perto da hora." : "Nada por aqui ainda."}</div>`}`;
+  <div class="tabs2"><button class="chip ${S.sub === "agora" ? "on" : ""}" data-act="sub" data-sub="agora">Agora (${agora.length})</button>${r.agendamento === true || agendados.length ? `<button class="chip ${S.sub === "agendados" ? "on" : ""}" data-act="sub" data-sub="agendados">📅 Agendados (${agendados.length})</button>` : ""}<button class="chip ${S.sub === "feitos" ? "on" : ""}" data-act="sub" data-sub="feitos">Concluídos</button><button class="chip ${S.sub === "repasses" ? "on" : ""}" data-act="sub" data-sub="repasses">Repasses</button><button class="chip ${S.sub === "sumiram" ? "on" : ""}" data-act="sub" data-sub="sumiram">💌 Sumiram (${nSumidos})</button></div>
+  ${S.sub === "repasses" ? repasses : S.sub === "sumiram" ? viewSumiram() : lista.length ? lista.map(cardPedido).join("") : `<div class="empty">${S.sub === "agora" ? "Nenhum pedido no momento.<br>Quando chegar, você ouve um aviso aqui." : S.sub === "agendados" ? "Nenhum pedido agendado.<br>Eles aparecem aqui e tocam o alarme perto da hora." : "Nada por aqui ainda."}</div>`}`;
 }
 function cardPedido(p) {
   const [nome, cor] = STATUS[p.status] || [p.status, ""];
@@ -410,13 +417,14 @@ function cardPedido(p) {
     <div class="row"><b style="font-size:15px;font-weight:600">Pedido #${esc(p.id.slice(-5).toUpperCase())}</b><span class="pill ${cor}">${nome}</span></div>
     ${p.agendadoPara && ["novo", "preparo"].includes(p.status) ? `<div class="itens" style="margin:6px 0 0"><b style="color:var(--coral-d)">📅 Agendado para ${esc(quandoTxt(Number(p.agendadoPara)))}</b>${fut ? `<br>O alarme toca ${antecAg()} min antes.` : `<br>Prepare para a hora marcada.`}</div>` : ""}
     <div class="col" style="margin-top:6px"><b>${esc(p.clienteNome)}</b><span>${esc(p.clienteTelefone || "")} · ${ago(millis(p.createdAt))}</span><span>${esc(p.endereco || "")}${p.bairro ? " · bairro " + esc(p.bairro) : ""}</span></div>
-    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
+    <div class="itens">${lista}${Array.isArray(p.brindes) && p.brindes.length ? `<br><b style="color:var(--coral-d)">🎁 Brinde de pontos: ${p.brindes.map((b) => esc(b.nome)).join(", ")}</b>` : ""}${p.cupom ? `<br><b style="color:#1D7A44">🎟 Cupom de boas-vindas: cliente teve ${money(p.cupom.valor)} de desconto (R$ ${(Number(p.cupom.loja) || 0).toFixed(2).replace(".", ",")} sai da sua loja)</b>` : ""}${p.retorno ? `<br><b style="color:#1D7A44">🎁 Cupom de retorno: cliente teve ${money(p.retorno.valor)} de desconto (sai da sua loja)</b>` : ""}${p.indicacao ? `<br><b style="color:#1D7A44">🤝 Desconto de indicação: ${money(p.indicacao.valor)} (pago pelo Fominhass, não sai da sua loja)</b>` : ""}${p.obs ? `<br><i>Obs.: ${esc(p.obs)}</i>` : ""}</div>
     ${ehPix(p)
       ? `<div class="itens">Pagamento: <b style="color:#1D7A44">Pix já pago ao Fominhass ✓</b><br><b>Não cobre nada do cliente.</b> O Fominhass repassa o valor para você.</div>
     <div class="calc">
       <div class="r"><span>Valor dos itens</span><span>${money(itens)}</span></div>
       <div class="r m"><span>Comissão do Fominhass (${pct}%)</span><span>− ${money(comissao)}</span></div>
       <div class="r m"><span>Entrega</span><span>+ ${money(entrega)}</span></div>
+      ${p.retorno ? `<div class="r m"><span>Cupom de retorno (sua parte)</span><span>− ${money(Number(p.retorno.loja) || 0)}</span></div>` : ""}
       ${p.cupom ? `<div class="r m"><span>Cupom (sua parte)</span><span>− ${money(Number(p.cupom.loja) || 0)}</span></div>` : ""}
       <div class="r t"><span>O Fominhass repassa</span><span>${money(repasseDe(p))}</span></div>
       ${p.status === "entregue" ? `<div class="r m"><span>Repasse</span><span>${p.repasseEm ? "✓ Pago" : "Pendente"}</span></div>` : ""}
@@ -548,6 +556,41 @@ function pintaCats() {
 async function salvaCats(lista) {
   try { await updateDoc(doc(db, "restaurants", S.user.uid), { categorias: lista }); S.rest.categorias = lista; pintaCats(); return true; }
   catch (er) { toast("Não consegui salvar as categorias."); return false; }
+}
+// --- chamar de volta quem sumiu ---
+const RT_APP = "https://dock2a.github.io/Pede-Ja-cliente/";
+const rtCfg = () => (S.rt = S.rt || { dias: 30, valor: 8, validade: 7, minimo: 25 });
+function clientesSumidos() {
+  const lim = Date.now() - (Number(rtCfg().dias) || 30) * 86400000, m = new Map();
+  S.pedidos.filter((p) => p.status !== "recusado" && p.clienteId).forEach((p) => {
+    const t = millis(p.createdAt), x = m.get(p.clienteId) || { id: p.clienteId, nome: p.clienteNome, tel: p.clienteTelefone, ultimo: 0, n: 0 };
+    x.n++; if (t >= x.ultimo) { x.ultimo = t; x.nome = p.clienteNome || x.nome; x.tel = p.clienteTelefone || x.tel; } m.set(p.clienteId, x);
+  });
+  return [...m.values()].filter((x) => x.ultimo < lim).sort((a, b) => b.n - a.n || a.ultimo - b.ultimo);
+}
+const retornoDo = (cid) => (S.retornos || []).find((x) => x.cid === cid) || null;
+const dataBr = (ms) => new Date(ms).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+const zapLink = (x, rt) => {
+  let t = String(x.tel || "").replace(/\D/g, ""); if (t.length < 10) return "";
+  if (t.length <= 11) t = "55" + t;
+  const msg = `Oi, ${String(x.nome || "").split(" ")[0]}! Sentimos sua falta na ${S.rest.nome} 🍔 Te demos R$ ${Number(rt.valor).toFixed(2).replace(".", ",")} de desconto no seu próximo pedido pelo Fominhass (pedido mínimo de R$ ${Number(rt.minimo).toFixed(0)}), válido até ${dataBr(rt.expiraEm)}. O desconto entra sozinho na sacola: ${RT_APP}`;
+  return `https://wa.me/${t}?text=${encodeURIComponent(msg)}`;
+};
+function viewSumiram() {
+  const c = rtCfg(), lista = clientesSumidos();
+  const opt = (v, a, suf) => `<option value="${v}" ${Number(a) === v ? "selected" : ""}>${v}${suf}</option>`;
+  return `<div class="card"><b>💌 Chamar de volta quem sumiu</b>
+    <p class="sub" style="margin:6px 0 10px;font-size:13px;line-height:1.4">Mande um cupom para quem já pediu na sua loja e não volta há um tempo. O desconto sai da sua loja e entra sozinho na sacola do cliente. Você avisa pelo WhatsApp com um toque.</p>
+    <div class="row" style="gap:8px"><div class="col" style="flex:1"><span class="sub" style="font-size:12px">Sem pedir há</span><select class="inp" data-rt="dias">${[15, 30, 45, 60, 90].map((v) => opt(v, c.dias, " dias")).join("")}</select></div>
+    <div class="col" style="flex:1"><span class="sub" style="font-size:12px">Desconto (R$)</span><input class="inp" data-rt="valor" inputmode="decimal" maxlength="5" value="${String(c.valor).replace(".", ",")}"></div></div>
+    <div class="row" style="gap:8px;margin-top:8px"><div class="col" style="flex:1"><span class="sub" style="font-size:12px">Vale por</span><select class="inp" data-rt="validade">${[3, 7, 15].map((v) => opt(v, c.validade, " dias")).join("")}</select></div>
+    <div class="col" style="flex:1"><span class="sub" style="font-size:12px">Pedido mínimo (R$)</span><input class="inp" data-rt="minimo" inputmode="decimal" maxlength="5" value="${String(c.minimo).replace(".", ",")}"></div></div>
+  </div>
+  ${lista.length ? lista.map((x) => { const rt = retornoDo(x.id), ativo = rt && rt.usado !== true && Number(rt.expiraEm) > Date.now(), usado = rt && rt.usado === true; const dias = Math.floor((Date.now() - x.ultimo) / 86400000);
+    return `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px"><div class="col" style="min-width:0"><b>${esc(x.nome || "Cliente")}</b><span class="sub" style="font-size:12px">${x.n} pedido(s) · último há ${dias} dias</span></div>
+      ${ativo ? `<span class="pill ok">Cupom até ${dataBr(Number(rt.expiraEm))}</span>` : usado ? `<span class="pill">Cupom usado ✓</span>` : ""}</div>
+      <div class="acts" style="margin-top:8px">${ativo ? (zapLink(x, rt) ? `<a class="btn line" target="_blank" rel="noopener" href="${esc(zapLink(x, rt))}">Avisar no WhatsApp</a>` : `<span class="sub" style="font-size:12px">Sem telefone para avisar.</span>`) : `<button class="btn coral" data-act="rt-enviar" data-c="${esc(x.id)}">Mandar cupom e avisar</button>`}</div></div>`; }).join("")
+  : `<div class="empty">Nenhum cliente sumido por enquanto.<br>Quando alguém ficar ${Number(c.dias)} dias sem pedir, aparece aqui.</div>`}`;
 }
 // --- frete por bairro ---
 const bairrosAtuais = () => (Array.isArray(S.rest && S.rest.fretePorBairro) ? S.rest.fretePorBairro.map((x) => ({ b: String(x.b), v: Number(x.v) || 0 })) : []);
@@ -792,6 +835,19 @@ const ações = {
     if (h.some((x) => x.on && (!x.de || !x.ate || x.de === x.ate))) { toast("Confira os horários: início e fim precisam ser diferentes."); return; }
     try { await updateDoc(doc(db, "restaurants", S.user.uid), { horarios: h }); S.rest.horarios = h; toast("Horários salvos."); }
     catch (er) { toast("Não consegui salvar os horários."); }
+  },
+  "rt-enviar": async (t) => {
+    const cid = t.dataset.c, c = rtCfg(), x = clientesSumidos().find((y) => y.id === cid); if (!x) return;
+    const valor = Math.round(num(c.valor) * 100) / 100, minimo = Math.max(25, Math.round(num(c.minimo) * 100) / 100 || 25);
+    if (!(valor >= 1 && valor <= 30)) { toast("O desconto precisa ficar entre R$ 1 e R$ 30."); return; }
+    if (minimo > 200) { toast("O pedido mínimo pode ser no máximo R$ 200."); return; }
+    const dados = { rid: S.user.uid, cid, valor, minimo, expiraEm: Date.now() + (Number(c.validade) || 7) * 86400000, usado: false, criadoEm: serverTimestamp(), nomeLoja: S.rest.nome };
+    try {
+      await setDoc(doc(db, "retornos", S.user.uid + "_" + cid), dados);
+      (S.retornos = (S.retornos || []).filter((y) => y.cid !== cid)).push({ id: S.user.uid + "_" + cid, ...dados });
+      refresh(true);
+      const w = zapLink(x, dados); if (w) window.open(w, "_blank", "noopener"); else toast("Cupom enviado. Esse cliente não tem telefone para avisar.");
+    } catch (er) { console.error(er); toast("Não consegui mandar o cupom. Esse cliente já tem um cupom ativo?"); }
   },
   "agenda-toggle": async () => {
     const novo = !(S.rest && S.rest.agendamento === true);
